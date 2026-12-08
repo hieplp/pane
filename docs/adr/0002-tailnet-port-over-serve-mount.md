@@ -3,8 +3,9 @@
 The root of `coder.tail01a065.ts.net` is already owned by the font proxy in front of
 code-server (see the `code-server-webfont` setup). Adding pane there means
 `tailscale serve --set-path`, which needs root on the host and edits the same serve
-config that the proxy topology depends on. Instead, pane listens on a tailnet port
-(`http://coder.tail01a065.ts.net:8090/`): no sudo, no TLS, no shared config.
+config that the proxy topology depends on. Instead, pane listens on a port on every
+interface (`http://coder.tail01a065.ts.net:8090/`, or the tailnet IP directly): no sudo, no
+TLS, no shared config.
 
 ## Consequences
 

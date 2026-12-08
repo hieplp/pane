@@ -1,7 +1,6 @@
-// Command pane serves one directory tree read-only over HTTP on this host's
-// tailnet address, so HTML written inside code-server can be opened in a
-// browser on another device. See GLOSSARY.md for the vocabulary and
-// docs/adr/ for the boundary decisions.
+// Command pane serves one directory tree read-only over HTTP, so HTML written
+// inside code-server can be opened in a browser on another device. See
+// GLOSSARY.md for the vocabulary and docs/adr/ for the boundary decisions.
 package main
 
 import (
@@ -19,8 +18,9 @@ import (
 	"time"
 )
 
-// defaultAddr is the host's tailnet address (ADR-0002: no Serve mount, no TLS).
-const defaultAddr = "100.79.39.117:8090"
+// defaultAddr binds every interface; on a tailnet host that is the tailnet
+// address plus loopback (ADR-0002: no Serve mount, no TLS).
+const defaultAddr = "0.0.0.0:8090"
 
 type config struct {
 	dir  string

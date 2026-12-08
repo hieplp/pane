@@ -29,8 +29,7 @@ func TestParseArgs(t *testing.T) {
 		{name: "empty -dir", args: []string{"-dir", ""}, wantErr: "-dir"},
 		{name: "missing path", args: []string{"-dir", "/nope/nope"}, wantErr: "/nope/nope"},
 		{name: "regular file", args: []string{"-dir", file}, wantErr: file},
-		// The default is the host's tailnet address, pinned from the spec.
-		{name: "dir only", args: []string{"-dir", dir}, wantDir: dir, wantAddr: "100.79.39.117:8090"},
+		{name: "dir only", args: []string{"-dir", dir}, wantDir: dir, wantAddr: "0.0.0.0:8090"},
 		{name: "dir and addr", args: []string{"-dir", dir, "-addr", "127.0.0.1:0"}, wantDir: dir, wantAddr: "127.0.0.1:0"},
 		{name: "help", args: []string{"-h"}, wantHelp: true},
 	}
@@ -73,8 +72,7 @@ func TestHostForURL(t *testing.T) {
 	}
 	wildcard := host + ":8090"
 	cases := []struct{ in, want string }{
-		{"100.79.39.117:8090", "100.79.39.117:8090"},
-		{"127.0.0.1:0", "127.0.0.1:0"},
+		{"127.0.0.1:8090", "127.0.0.1:8090"},
 		{":8090", wildcard},
 		{"0.0.0.0:8090", wildcard},
 		{"[::]:8090", wildcard},
