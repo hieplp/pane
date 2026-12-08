@@ -83,7 +83,7 @@ func run(cfg config, out io.Writer) error {
 	}
 
 	srv := &http.Server{Handler: newHandler(root)}
-	fmt.Fprintf(out, "pane serving %s at http://%s/\n", cfg.dir, ln.Addr())
+	fmt.Fprintf(out, "pane serving %s at http://%s/\n", cfg.dir, hostForURL(ln.Addr().String()))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -100,7 +100,25 @@ func run(cfg config, out io.Writer) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+		// A response still streaming past the timeout is not a failure: stop
+		// the server outright and report a clean exit.
+		srv.Close()
 	}
 	return nil
+}
+
+// hostForURL replaces a wildcard listen address with the host name, so the
+// printed URL is one a browser can actually open.
+func hostForURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		if name, err := os.Hostname(); err == nil {
+			host = name
+		}
+	}
+	return net.JoinHostPort(host, port)
 }

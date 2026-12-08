@@ -65,3 +65,18 @@ func TestParseArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestHostForURL(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"100.79.39.117:8090", "100.79.39.117:8090"},
+		{"127.0.0.1:0", "127.0.0.1:0"},
+		{":8090", "coder:8090"},
+		{"0.0.0.0:8090", "coder:8090"},
+		{"[::]:8090", "coder:8090"},
+	}
+	for _, c := range cases {
+		if got := hostForURL(c.in); got != c.want {
+			t.Errorf("hostForURL(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
