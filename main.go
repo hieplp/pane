@@ -1,0 +1,101 @@
+// Command pane serves one directory tree read-only over HTTP on this host's
+// tailnet address, so HTML written inside code-server can be opened in a
+// browser on another device. See GLOSSARY.md for the vocabulary and
+// docs/adr/ for the boundary decisions.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+// defaultAddr is the host's tailnet address (ADR-0002: no Serve mount, no TLS).
+const defaultAddr = "100.79.39.117:8090"
+
+type config struct {
+	dir  string
+	addr string
+}
+
+func main() {
+	cfg, err := parseArgs(os.Args[1:])
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := run(cfg, os.Stdout); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// parseArgs validates the served root before anything listens: a typo in -dir
+// must fail loudly rather than expose a different tree.
+func parseArgs(args []string) (config, error) {
+	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
+	dir := fs.String("dir", "", "served root: the only directory tree pane exposes (required)")
+	addr := fs.String("addr", defaultAddr, "address to listen on")
+	if err := fs.Parse(args); err != nil {
+		return config{}, err
+	}
+	if *dir == "" {
+		return config{}, errors.New("-dir is required: name the directory tree to serve")
+	}
+	info, err := os.Stat(*dir)
+	if err != nil {
+		return config{}, fmt.Errorf("-dir %s: %w", *dir, err)
+	}
+	if !info.IsDir() {
+		return config{}, fmt.Errorf("-dir %s is not a directory", *dir)
+	}
+	return config{dir: *dir, addr: *addr}, nil
+}
+
+// newHandler is the seam: every request behaviour is observed through it.
+func newHandler(root *os.Root) http.Handler {
+	return http.FileServerFS(root.FS())
+}
+
+// run serves until SIGINT/SIGTERM, then shuts down within the timeout and
+// closes the served root.
+func run(cfg config, out *os.File) error {
+	root, err := os.OpenRoot(cfg.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	ln, err := net.Listen("tcp", cfg.addr)
+	if err != nil {
+		return err
+	}
+
+	srv := &http.Server{Handler: newHandler(root)}
+	fmt.Fprintf(out, "pane serving %s at http://%s/\n", cfg.dir, ln.Addr())
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	return nil
+}
