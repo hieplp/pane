@@ -1,0 +1,30 @@
+# pane
+
+A tiny HTTP file server that makes one directory tree readable from any device on the
+tailnet, so that HTML written inside code-server can be opened in a real browser.
+
+## Language
+
+**pane**:
+The service: a tailnet-reachable HTTP server that exposes one directory tree read-only.
+_Avoid_: preview server, dev server, static site host
+
+**served root**:
+The single directory tree pane exposes, chosen at startup. Paths outside it do not exist
+to pane.
+_Avoid_: docroot, web root, public dir
+
+**hidden entry**:
+A file or directory whose name begins with `.`. Never served directly and never shown in
+a listing. _(Target behaviour; delivered by #3 — until then they are served.)_
+_Avoid_: dotfile, secret file
+
+**escape**:
+A request path or symlink that resolves outside the served root. Answered exactly like a
+missing file, so the root boundary cannot be probed. _(Target behaviour; delivered by #3
+— until then an outward symlink answers 500.)_
+_Avoid_: traversal, sandbox violation
+
+**listing**:
+The generated index pane returns for a directory that has no `index.html`.
+_Avoid_: autoindex, directory browser
