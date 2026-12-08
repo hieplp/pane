@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,22 +20,30 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 		// wantErr is a substring the error must name.
-		wantErr string
-		wantDir string
-		wantAdr string
+		wantErr  string
+		wantDir  string
+		wantAddr string
+		wantHelp bool
 	}{
 		{name: "missing -dir", args: nil, wantErr: "-dir"},
 		{name: "empty -dir", args: []string{"-dir", ""}, wantErr: "-dir"},
 		{name: "missing path", args: []string{"-dir", "/nope/nope"}, wantErr: "/nope/nope"},
 		{name: "regular file", args: []string{"-dir", file}, wantErr: file},
 		// The default is the host's tailnet address, pinned from the spec.
-		{name: "dir only", args: []string{"-dir", dir}, wantDir: dir, wantAdr: "100.79.39.117:8090"},
-		{name: "dir and addr", args: []string{"-dir", dir, "-addr", "127.0.0.1:0"}, wantDir: dir, wantAdr: "127.0.0.1:0"},
+		{name: "dir only", args: []string{"-dir", dir}, wantDir: dir, wantAddr: "100.79.39.117:8090"},
+		{name: "dir and addr", args: []string{"-dir", dir, "-addr", "127.0.0.1:0"}, wantDir: dir, wantAddr: "127.0.0.1:0"},
+		{name: "help", args: []string{"-h"}, wantHelp: true},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := parseArgs(c.args)
+			if c.wantHelp {
+				if !errors.Is(err, flag.ErrHelp) {
+					t.Fatalf("parseArgs(%q) error = %v, want flag.ErrHelp", c.args, err)
+				}
+				return
+			}
 			if c.wantErr != "" {
 				if err == nil {
 					t.Fatalf("parseArgs(%q) = %+v, want error naming %q", c.args, got, c.wantErr)
@@ -49,8 +59,8 @@ func TestParseArgs(t *testing.T) {
 			if got.dir != c.wantDir {
 				t.Errorf("dir = %q, want %q", got.dir, c.wantDir)
 			}
-			if got.addr != c.wantAdr {
-				t.Errorf("addr = %q, want %q", got.addr, c.wantAdr)
+			if got.addr != c.wantAddr {
+				t.Errorf("addr = %q, want %q", got.addr, c.wantAddr)
 			}
 		})
 	}

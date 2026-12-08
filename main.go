@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -28,6 +29,9 @@ type config struct {
 
 func main() {
 	cfg, err := parseArgs(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		os.Exit(0)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -58,14 +62,15 @@ func parseArgs(args []string) (config, error) {
 	return config{dir: *dir, addr: *addr}, nil
 }
 
-// newHandler is the seam: every request behaviour is observed through it.
+// newHandler is the seam #3 hardens; today every request behaviour is the
+// standard library's.
 func newHandler(root *os.Root) http.Handler {
 	return http.FileServerFS(root.FS())
 }
 
 // run serves until SIGINT/SIGTERM, then shuts down within the timeout and
 // closes the served root.
-func run(cfg config, out *os.File) error {
+func run(cfg config, out io.Writer) error {
 	root, err := os.OpenRoot(cfg.dir)
 	if err != nil {
 		return err
