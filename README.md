@@ -4,7 +4,7 @@ Serve one directory tree read-only over HTTP on your tailnet, so HTML written in
 code-server can be opened in a real browser on another device.
 
 ```sh
-go build
+CGO_ENABLED=0 go build
 ./pane -dir ~/project/thing        # http://<tailnet-ip>:8090/
 ./pane -dir . -addr 127.0.0.1:8090 # local only
 ```
