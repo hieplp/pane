@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -10,12 +11,15 @@ import (
 // boundaryFS is the served root as an fs.FS. Hidden entries, escapes and
 // missing files are all fs.ErrNotExist, so a client cannot tell which case it
 // hit; confinement itself stays with the OS handle.
+//
+// shortcut: os.Root refuses absolute symlink targets, so an absolute link that
+// stays inside the served root still 404s; upgrade if os.Root follows them.
 type boundaryFS struct {
 	root *os.Root
 }
 
 func (b boundaryFS) Open(name string) (fs.File, error) {
-	if !visible(name) {
+	if !noHiddenEntry(name) {
 		return nil, fs.ErrNotExist
 	}
 	f, err := b.root.Open(name)
@@ -33,6 +37,8 @@ type boundaryFile struct {
 	*os.File
 }
 
+// ReadDir drops hidden entries and entries that do not resolve inside the
+// served root, so listings name nothing unservable.
 func (f boundaryFile) ReadDir(n int) ([]fs.DirEntry, error) {
 	entries, err := f.File.ReadDir(n)
 	kept := entries[:0]
@@ -40,6 +46,11 @@ func (f boundaryFile) ReadDir(n int) ([]fs.DirEntry, error) {
 		if f.listable(e) {
 			kept = append(kept, e)
 		}
+	}
+	// fs.ReadDirFile requires a non-nil error for an empty slice, and n > 0
+	// caps the count, so filtered chunks can come back short.
+	if n > 0 && len(kept) == 0 && err == nil {
+		return kept, io.EOF
 	}
 	return kept, err
 }
@@ -76,9 +87,9 @@ func hidden(name string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
-// visible reports whether name may be served: a valid fs path with no hidden
-// (dot-prefixed) element.
-func visible(name string) bool {
+// noHiddenEntry reports whether name is a valid fs path with no hidden
+// (dot-prefixed) element. It says nothing about escapes; os.Root owns those.
+func noHiddenEntry(name string) bool {
 	if !fs.ValidPath(name) {
 		return false
 	}

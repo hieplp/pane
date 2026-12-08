@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,13 +15,13 @@ import (
 	"testing"
 )
 
-type result struct {
+type response struct {
 	status int
 	header http.Header
 	body   []byte
 }
 
-func get(t *testing.T, h http.Handler, target string) result {
+func getResponse(t *testing.T, h http.Handler, target string) response {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
@@ -30,7 +31,18 @@ func get(t *testing.T, h http.Handler, target string) result {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return result{status: res.StatusCode, header: res.Header, body: body}
+	return response{status: res.StatusCode, header: res.Header, body: body}
+}
+
+// openRoot opens dir as the served root and closes it when the test ends.
+func openRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return root
 }
 
 // newTestHandler builds a served root with hidden entries, an escape, an
@@ -66,18 +78,13 @@ func newTestHandler(t *testing.T) http.Handler {
 	symlink("real", "link")
 	symlink(filepath.Join("real", "hello.txt"), "hello-link.txt")
 
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { root.Close() })
-	return newHandler(root)
+	return newHandler(openRoot(t, dir))
 }
 
 func TestBoundaryCollapsesProbes(t *testing.T) {
 	h := newTestHandler(t)
 
-	missing := get(t, h, "/does-not-exist")
+	missing := getResponse(t, h, "/does-not-exist")
 	if missing.status != http.StatusNotFound {
 		t.Fatalf("nonexistent path status = %d, want 404", missing.status)
 	}
@@ -92,7 +99,7 @@ func TestBoundaryCollapsesProbes(t *testing.T) {
 	}
 	for _, target := range probes {
 		t.Run(target, func(t *testing.T) {
-			got := get(t, h, target)
+			got := getResponse(t, h, target)
 			if got.status != http.StatusNotFound {
 				t.Errorf("status = %d, want 404", got.status)
 			}
@@ -126,7 +133,7 @@ func TestListingOmitsHidden(t *testing.T) {
 	}
 	href := regexp.MustCompile(`href="([^"]*)"`)
 	for _, c := range cases {
-		got := get(t, h, c.dir)
+		got := getResponse(t, h, c.dir)
 		if got.status != http.StatusOK {
 			t.Fatalf("%s status = %d, want 200", c.dir, got.status)
 		}
@@ -142,10 +149,10 @@ func TestListingOmitsHidden(t *testing.T) {
 			}
 		}
 		for _, m := range href.FindAllStringSubmatch(body, -1) {
-			got := get(t, h, "http://pane.test"+c.dir+m[1])
+			got := getResponse(t, h, "http://pane.test"+c.dir+m[1])
 			if got.status == http.StatusMovedPermanently {
 				// A symlinked directory is listed without a trailing slash.
-				got = get(t, h, "http://pane.test"+c.dir+got.header.Get("Location"))
+				got = getResponse(t, h, "http://pane.test"+c.dir+got.header.Get("Location"))
 			}
 			if got.status != http.StatusOK {
 				t.Errorf("%s listing link %q: status = %d, want 200", c.dir, m[1], got.status)
@@ -165,17 +172,12 @@ func TestListingOmitsUnreadableEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "unreadable.txt"), []byte("unreadable\n"), 0o200); err != nil {
 		t.Fatal(err)
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	h := newHandler(root)
+	h := newHandler(openRoot(t, dir))
 
-	if body := get(t, h, "/").body; !bytes.Contains(body, []byte("readable.txt")) || bytes.Contains(body, []byte("unreadable.txt")) {
+	if body := getResponse(t, h, "/").body; !bytes.Contains(body, []byte("readable.txt")) || bytes.Contains(body, []byte("unreadable.txt")) {
 		t.Errorf("listing = %s, want readable.txt but not unreadable.txt", body)
 	}
-	if got := get(t, h, "/unreadable.txt"); got.status != http.StatusNotFound {
+	if got := getResponse(t, h, "/unreadable.txt"); got.status != http.StatusNotFound {
 		t.Errorf("unreadable file status = %d, want 404", got.status)
 	}
 }
@@ -188,7 +190,7 @@ func TestSymlinksInsideServedRootResolve(t *testing.T) {
 		{"/hello-link.txt", "hello\n"},
 	}
 	for _, c := range cases {
-		got := get(t, h, c.target)
+		got := getResponse(t, h, c.target)
 		if got.status != http.StatusOK {
 			t.Errorf("%s status = %d, want 200", c.target, got.status)
 			continue
@@ -196,5 +198,77 @@ func TestSymlinksInsideServedRootResolve(t *testing.T) {
 		if !strings.Contains(string(got.body), c.want) {
 			t.Errorf("%s body = %q, want it to contain %q", c.target, got.body, c.want)
 		}
+	}
+}
+
+// TestDotDotCannotReachRealContent pins traversal rejection against content
+// that exists: an outside file sharing the root's parent is probed by every
+// dotdot shape, and only in-root names may ever come back. net/http cleans
+// "/../unit.txt" to "/unit.txt" before the adapter, so the clamp is proven
+// rather than the path merely being absent.
+func TestDotDotCannotReachRealContent(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "root")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "unit.txt"), []byte("inside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, "outside.txt"), []byte("OUTSIDE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(openRoot(t, dir))
+	if got := getResponse(t, h, "/unit.txt"); got.status != http.StatusOK {
+		t.Fatalf("/unit.txt status = %d, want 200", got.status)
+	}
+	for _, target := range []string{"/../outside.txt", "/../../outside.txt", "/%2e%2e/outside.txt", "/..%2foutside.txt"} {
+		got := getResponse(t, h, target)
+		if got.status != http.StatusNotFound || bytes.Contains(got.body, []byte("OUTSIDE")) {
+			t.Errorf("%s = %d %q, want 404 without outside content", target, got.status, got.body)
+		}
+	}
+	if got := getResponse(t, h, "/../unit.txt"); got.status != http.StatusOK || !bytes.Contains(got.body, []byte("inside")) {
+		t.Errorf("/../unit.txt = %d %q, want the in-root unit.txt: net/http clamps dotdot", got.status, got.body)
+	}
+}
+
+// TestAbsoluteInsideSymlinkIsLimit records the one escape the OS handle cannot
+// collapse: an absolute symlink target is refused even when it points inside
+// the served root. It must still answer like a missing file.
+func TestAbsoluteInsideSymlinkIsLimit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "hello.txt"), filepath.Join(dir, "abs-link")); err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(openRoot(t, dir))
+	if got := getResponse(t, h, "/abs-link"); got.status != http.StatusNotFound {
+		t.Errorf("/abs-link status = %d, want 404: os.Root refuses absolute targets", got.status)
+	}
+	if body := string(getResponse(t, h, "/").body); strings.Contains(body, "abs-link") {
+		t.Errorf("listing names abs-link, which cannot load:\n%s", body)
+	}
+}
+
+// TestReadDirHonoursContract keeps the adapter's ReadDir legal for callers that
+// read a directory in chunks: an empty slice must come with a non-nil error.
+func TestReadDirHonoursContract(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{".a", ".b", ".c"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := boundaryFS{openRoot(t, dir)}.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	entries, err := f.(fs.ReadDirFile).ReadDir(1)
+	if len(entries) != 0 || err == nil {
+		t.Errorf("ReadDir(1) with only hidden entries = (%d entries, %v), want (0, non-nil error)", len(entries), err)
 	}
 }
