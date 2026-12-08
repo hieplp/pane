@@ -62,10 +62,10 @@ func parseArgs(args []string) (config, error) {
 	return config{dir: *dir, addr: *addr}, nil
 }
 
-// newHandler is the seam #3 hardens; today every request behaviour is the
-// standard library's.
+// newHandler serves the root through boundaryFS, so the standard file server
+// never sees a hidden entry, an escape, or an error a client could probe.
 func newHandler(root *os.Root) http.Handler {
-	return http.FileServerFS(root.FS())
+	return http.FileServerFS(boundaryFS{root})
 }
 
 // run serves until SIGINT/SIGTERM, then shuts down within the timeout and

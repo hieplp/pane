@@ -16,13 +16,12 @@ _Avoid_: docroot, web root, public dir
 
 **hidden entry**:
 A file or directory whose name begins with `.`. Never served directly and never shown in
-a listing. _(Target behaviour; delivered by #3 — until then they are served.)_
+a listing.
 _Avoid_: dotfile, secret file
 
 **escape**:
 A request path or symlink that resolves outside the served root. Answered exactly like a
-missing file, so the root boundary cannot be probed. _(Target behaviour; delivered by #3
-— until then an outward symlink answers 500.)_
+missing file, so the root boundary cannot be probed.
 _Avoid_: traversal, sandbox violation
 
 **listing**:
