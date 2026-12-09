@@ -32,6 +32,7 @@ type config struct {
 	file   string // served file; empty when dir is set
 	addr   string
 	status bool
+	help   bool
 }
 
 func main() {
@@ -41,6 +42,10 @@ func main() {
 	}
 	if err != nil {
 		log.Fatal(err)
+	}
+	if cfg.help {
+		printHelp(os.Stdout)
+		return
 	}
 	if cfg.status {
 		if !runStatus(cfg.addr, os.Stdout) {
@@ -60,8 +65,7 @@ func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "address to listen on; with status, the address to check")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: pane [-addr addr] [dir|file]\n       pane status [-addr addr]\n")
-		fs.PrintDefaults()
+		printHelp(fs.Output())
 	}
 	// Parse in rounds so -addr may follow the path, as it naturally does.
 	var targets []string
@@ -75,6 +79,9 @@ func parseArgs(args []string) (config, error) {
 		}
 		targets = append(targets, args[0])
 		args = args[1:]
+	}
+	if len(targets) == 1 && targets[0] == "help" {
+		return config{help: true}, nil
 	}
 	if len(targets) == 1 && targets[0] == "status" {
 		return config{status: true, addr: *addr}, nil

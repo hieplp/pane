@@ -25,15 +25,18 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 		// wantErr is a substring the error must name.
-		wantErr    string
-		wantDir    string
-		wantFile   string
-		wantAddr   string
-		wantStatus bool
-		wantHelp   bool
+		wantErr         string
+		wantDir         string
+		wantFile        string
+		wantAddr        string
+		wantStatus      bool
+		wantHelpCommand bool
+		wantHelp        bool
 	}{
 		{name: "no target serves cwd", args: nil, wantDir: ".", wantAddr: defaultAddr},
 		{name: "addr only serves cwd", args: []string{"-addr", "127.0.0.1:0"}, wantDir: ".", wantAddr: "127.0.0.1:0"},
+		{name: "help command", args: []string{"help"}, wantHelpCommand: true},
+		{name: "help plus target", args: []string{"help", dir}, wantErr: "at most one"},
 		{name: "status", args: []string{"status"}, wantStatus: true, wantAddr: defaultAddr},
 		{name: "status and addr after", args: []string{"status", "-addr", "127.0.0.1:0"}, wantStatus: true, wantAddr: "127.0.0.1:0"},
 		{name: "status and addr before", args: []string{"-addr", "127.0.0.1:0", "status"}, wantStatus: true, wantAddr: "127.0.0.1:0"},
@@ -78,6 +81,9 @@ func TestParseArgs(t *testing.T) {
 			}
 			if got.status != c.wantStatus {
 				t.Errorf("status = %v, want %v", got.status, c.wantStatus)
+			}
+			if got.help != c.wantHelpCommand {
+				t.Errorf("help = %v, want %v", got.help, c.wantHelpCommand)
 			}
 			if got.addr != c.wantAddr {
 				t.Errorf("addr = %q, want %q", got.addr, c.wantAddr)

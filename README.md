@@ -37,7 +37,8 @@ On a terminal the dot is green and the labels are dim; piped output stays plain
   so regenerating it needs no restart and no copy. Nothing else is exposed; a page that
   loads `style.css` or an image by relative path needs the directory instead.
 
-Open the printed URL from another device on the tailnet.
+Run `pane help` to list the commands. Open the printed URL from another device on the
+tailnet.
 
 ## What a URL serves
 
@@ -88,7 +89,7 @@ it. For a server started on another address, pass the same `-addr`:
 The check reads `/.pane-status` from the running server. That path is reserved and hidden,
 so it cannot shadow a served file; it reports the served path, public URL, and PID, and
 anything the tailnet ACL admits can read it. To serve a folder or file actually named
-`status`, write `pane ./status`.
+`status` or `help`, write `pane ./status` or `pane ./help`.
 
 ## Test
 
