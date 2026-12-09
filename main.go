@@ -1,6 +1,7 @@
-// Command pane serves one directory tree read-only over HTTP, so HTML written
-// inside code-server can be opened in a browser on another device. See
-// GLOSSARY.md for the vocabulary and docs/adr/ for the boundary decisions.
+// Command pane serves one directory tree or one file read-only over HTTP, so
+// HTML written inside code-server can be opened in a browser on another
+// device. See GLOSSARY.md for the vocabulary and docs/adr/ for the boundary
+// decisions.
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -26,7 +28,8 @@ import (
 const defaultAddr = "0.0.0.0:8090"
 
 type config struct {
-	dir  string
+	dir  string // served root; empty when file is set
+	file string // served file; empty when dir is set
 	addr string
 }
 
@@ -43,26 +46,50 @@ func main() {
 	}
 }
 
-// parseArgs validates the served root before anything listens: a typo in -dir
-// must fail loudly rather than expose a different tree.
+// parseArgs validates the target before anything listens: a typo must fail
+// loudly rather than expose a different tree or file. With no path it serves
+// the current directory.
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
-	dir := fs.String("dir", "", "served root: the only directory tree pane exposes (required)")
 	addr := fs.String("addr", defaultAddr, "address to listen on")
-	if err := fs.Parse(args); err != nil {
-		return config{}, err
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "usage: pane [-addr addr] [dir|file]\n")
+		fs.PrintDefaults()
 	}
-	if *dir == "" {
-		return config{}, errors.New("-dir is required: name the directory tree to serve")
+	// Parse in rounds so -addr may follow the path, as it naturally does.
+	var targets []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return config{}, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			break
+		}
+		targets = append(targets, args[0])
+		args = args[1:]
 	}
-	info, err := os.Stat(*dir)
+	if len(targets) > 1 {
+		return config{}, errors.New("name at most one directory or file to serve")
+	}
+	target := "."
+	if len(targets) == 1 {
+		target = targets[0]
+	}
+	info, err := os.Stat(target)
 	if err != nil {
-		return config{}, fmt.Errorf("-dir %s: %w", *dir, err)
+		return config{}, fmt.Errorf("%s: %w", target, err)
 	}
-	if !info.IsDir() {
-		return config{}, fmt.Errorf("-dir %s is not a directory", *dir)
+	if info.IsDir() {
+		return config{dir: target, addr: *addr}, nil
 	}
-	return config{dir: *dir, addr: *addr}, nil
+	if !info.Mode().IsRegular() {
+		return config{}, fmt.Errorf("%s is neither a directory nor a regular file", target)
+	}
+	if hidden(filepath.Base(target)) {
+		return config{}, fmt.Errorf("%s is a hidden entry, which pane never serves", target)
+	}
+	return config{file: target, addr: *addr}, nil
 }
 
 // newHandler serves the root through boundaryFS, so the standard file server
@@ -88,8 +115,7 @@ func isPlainTextFile(fsys boundaryFS, target string) bool {
 		return false
 	}
 	name := strings.TrimPrefix(path.Clean("/"+target), "/")
-	ext := strings.ToLower(path.Ext(name))
-	if ext != ".md" && mime.TypeByExtension(ext) != "" {
+	if !plainTextName(name) {
 		return false
 	}
 	f, err := fsys.Open(name)
@@ -101,22 +127,71 @@ func isPlainTextFile(fsys boundaryFS, target string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// plainTextName reports whether a name must be served as text/plain: markdown,
+// or an extension a browser has no type for. Without the forced header a
+// browser would sniff the bytes and could run them as a page.
+func plainTextName(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	return ext == ".md" || mime.TypeByExtension(ext) == ""
+}
+
+// newFileHandler serves exactly one file at / and under its own name,
+// reopening it per request so a regenerated file needs no restart. Relative
+// assets are not served: a page that needs them uses directory mode.
+func newFileHandler(name string) http.Handler {
+	base := filepath.Base(name)
+	plain := plainTextName(base)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/"+base {
+			http.NotFound(w, r)
+			return
+		}
+		f, err := os.Open(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		if plain {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		http.ServeContent(w, r, base, info.ModTime(), f)
+	})
+}
+
 // run serves until SIGINT/SIGTERM, then shuts down within the timeout and
-// closes the served root.
+// closes the served root when there is one.
 func run(cfg config, out io.Writer) error {
-	root, err := os.OpenRoot(cfg.dir)
-	if err != nil {
-		return err
+	var handler http.Handler
+	target := cfg.dir
+	if cfg.file != "" {
+		target = cfg.file
+		handler = newFileHandler(cfg.file)
+	} else {
+		root, err := os.OpenRoot(cfg.dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		handler = newHandler(root)
 	}
-	defer root.Close()
 
 	ln, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
 		return err
 	}
 
-	srv := &http.Server{Handler: newHandler(root)}
-	fmt.Fprintf(out, "pane serving %s at http://%s/\n", cfg.dir, hostForURL(ln.Addr().String()))
+	srv := &http.Server{Handler: handler}
+	display := target
+	if abs, err := filepath.Abs(target); err == nil {
+		display = abs
+	}
+	fmt.Fprintf(out, "pane serving %s at http://%s/\n", display, urlHost(ln.Addr().String(), defaultHost()))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -140,18 +215,52 @@ func run(cfg config, out io.Writer) error {
 	return nil
 }
 
-// hostForURL replaces a wildcard listen address with the host name, so the
-// printed URL is one a browser can actually open.
-func hostForURL(addr string) string {
+// urlHost replaces a wildcard listen address with a host a browser can open.
+func urlHost(addr, wildcard string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return addr
 	}
 	switch host {
 	case "", "0.0.0.0", "::":
-		if name, err := os.Hostname(); err == nil {
-			host = name
-		}
+		host = wildcard
 	}
 	return net.JoinHostPort(host, port)
+}
+
+// defaultHost is the tailnet IPv4 address when there is one: it needs no DNS
+// and is reachable from every device on the tailnet. It falls back to the host
+// name, then to localhost.
+func defaultHost() string {
+	if ip := tailnetIP(); ip != "" {
+		return ip
+	}
+	if name, err := os.Hostname(); err == nil {
+		return name
+	}
+	return "localhost"
+}
+
+// tailnetIP returns this host's Tailscale IPv4 address, or "" when it has
+// none. Tailscale allocates from the 100.64.0.0/10 shared address range.
+func tailnetIP() string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		ipnet, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		if isTailnetIP(ipnet.IP) {
+			return ipnet.IP.To4().String()
+		}
+	}
+	return ""
+}
+
+func isTailnetIP(ip net.IP) bool {
+	ip4 := ip.To4()
+	return ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] < 128
 }

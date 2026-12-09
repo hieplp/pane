@@ -1,25 +1,37 @@
 # pane
 
-Serve one directory tree read-only over HTTP on your tailnet, so HTML written inside
-code-server can be opened in a real browser on another device.
+Serve one directory tree or one file read-only over HTTP on your tailnet, so HTML
+written inside code-server can be opened in a real browser on another device.
 
 ## Build and run
 
+Install once, then serve the folder you are in:
+
 ```sh
-CGO_ENABLED=0 go build
-./pane -dir ~/project/thing        # prints http://<host>:8090/
-./pane -dir . -addr 127.0.0.1:8090 # this host only
+go build -o ~/.local/bin/pane
+cd ~/project/thing
+pane
 ```
 
-`-dir` is required and must be an existing directory. The default binds every interface
-(`0.0.0.0:8090`), so it answers on the host's tailnet address and on loopback; `-addr`
-overrides that. Startup prints the URL to open. Ctrl-C or SIGTERM shuts down within 5s.
+`pane` also takes a path: `pane ~/other/thing` serves another folder, and
+`pane report.html` serves just that one file. With no path it serves the current
+directory and prints its absolute path at startup, so check that line before sharing.
 
-Open the printed URL from another device on the tailnet, for example
-`http://coder.tail01a065.ts.net:8090/` or `http://100.79.39.117:8090/`.
+The default binds every interface (`0.0.0.0:8090`), so it answers on the host's tailnet
+address and on loopback; `-addr` overrides that and may go before or after the path.
+Startup prints the URL to open. Ctrl-C or SIGTERM shuts down within 5s.
+
+- A **directory** is served as a tree: `/` serves its `index.html` when it exists,
+  otherwise a **listing**.
+- A **file** is served at `/` and under its own name, and is re-read on every request,
+  so regenerating it needs no restart and no copy. Nothing else is exposed; a page that
+  loads `style.css` or an image by relative path needs the directory instead.
+
+Open the printed URL from another device on the tailnet.
 
 ## What a URL serves
 
+- A **served file** answers `/` and its own name; every other path is `404`.
 - `/` and `/sub/` serve that directory's `index.html` when it exists; otherwise pane
   generates a **listing**.
 - `/sub/index.html` redirects to `/sub/`, so relative URLs resolve the same either way.
@@ -37,33 +49,12 @@ Open the printed URL from another device on the tailnet, for example
 See [GLOSSARY.md](GLOSSARY.md) for the vocabulary and [docs/adr/](docs/adr/) for the
 boundary decisions.
 
-## View one generated file
-
-Point `-dir` at the directory that contains it:
-
-```sh
-./pane -dir /tmp
-```
-
-then open `http://<host>:8090/report.html`. Everything under `/tmp` that is not a hidden
-entry becomes readable by the tailnet, so prefer a dedicated directory:
-
-```sh
-mkdir -p ~/pane-view
-cp ~/report.html ~/pane-view/
-./pane -dir ~/pane-view
-```
-
-A page that references stylesheets, scripts or images by relative path needs those files
-beside it, so copy the whole directory rather than a single file. If the report is
-regenerated, copy it again; a hard link (`ln`, same filesystem only) keeps serving the
-same inode and does not follow a replacement at the original path.
-
 ## From another device
 
 1. Confirm both devices are on the tailnet (`tailscale status`).
-2. Start pane on the host and read the URL it prints.
-3. Open that URL on the other device, e.g. the MacBook:
+2. Start pane on the host and read the URL it prints; it uses the host's tailnet IP, so
+   it needs no DNS.
+3. Open that URL on the other device, e.g. the MacBook. The tailnet name works too:
    `http://coder.tail01a065.ts.net:8090/`.
 
 If the browser says "This page isn't working", either nothing is listening or the
@@ -87,4 +78,5 @@ The tests use only `t.TempDir()` fixtures and no network.
 
 Read-only, no authentication: the tailnet ACL is the boundary
 ([ADR-0001](docs/adr/0001-tailnet-is-the-auth-boundary.md),
-[ADR-0002](docs/adr/0002-tailnet-port-over-serve-mount.md)).
+[ADR-0002](docs/adr/0002-tailnet-port-over-serve-mount.md)). The optional-path,
+file-or-directory shape is [ADR-0003](docs/adr/0003-serve-one-file-or-directory.md).

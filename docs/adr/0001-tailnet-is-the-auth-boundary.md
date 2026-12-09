@@ -1,5 +1,7 @@
 # The tailnet is pane's only auth boundary
 
+_Status: accepted. The `-dir`/required-path clauses are superseded by ADR-0003._
+
 pane serves an unauthenticated, read-only view of one directory tree. It binds every
 interface on port 8090 (`0.0.0.0:8090`); on a tailnet host that means the tailnet address
 and loopback, and `-addr` narrows it. A **hidden entry** is never served or listed under

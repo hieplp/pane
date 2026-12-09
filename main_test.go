@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"flag"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,11 +11,15 @@ import (
 )
 
 func TestParseArgs(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "afile")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "report.html")
+	if err := os.WriteFile(file, []byte("<h1>x</h1>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	hiddenFile := filepath.Join(dir, ".secret")
+	if err := os.WriteFile(hiddenFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name string
@@ -22,15 +27,20 @@ func TestParseArgs(t *testing.T) {
 		// wantErr is a substring the error must name.
 		wantErr  string
 		wantDir  string
+		wantFile string
 		wantAddr string
 		wantHelp bool
 	}{
-		{name: "missing -dir", args: nil, wantErr: "-dir"},
-		{name: "empty -dir", args: []string{"-dir", ""}, wantErr: "-dir"},
-		{name: "missing path", args: []string{"-dir", "/nope/nope"}, wantErr: "/nope/nope"},
-		{name: "regular file", args: []string{"-dir", file}, wantErr: file},
-		{name: "dir only", args: []string{"-dir", dir}, wantDir: dir, wantAddr: "0.0.0.0:8090"},
-		{name: "dir and addr", args: []string{"-dir", dir, "-addr", "127.0.0.1:0"}, wantDir: dir, wantAddr: "127.0.0.1:0"},
+		{name: "no target serves cwd", args: nil, wantDir: ".", wantAddr: defaultAddr},
+		{name: "addr only serves cwd", args: []string{"-addr", "127.0.0.1:0"}, wantDir: ".", wantAddr: "127.0.0.1:0"},
+		{name: "two targets", args: []string{dir, file}, wantErr: "at most one"},
+		{name: "missing path", args: []string{"/nope/nope"}, wantErr: "/nope/nope"},
+		{name: "directory", args: []string{dir}, wantDir: dir, wantAddr: defaultAddr},
+		{name: "file", args: []string{file}, wantFile: file, wantAddr: defaultAddr},
+		{name: "directory and addr", args: []string{"-addr", "127.0.0.1:0", dir}, wantDir: dir, wantAddr: "127.0.0.1:0"},
+		{name: "addr after file", args: []string{file, "-addr", "127.0.0.1:0"}, wantFile: file, wantAddr: "127.0.0.1:0"},
+		{name: "addr equals after file", args: []string{file, "-addr=127.0.0.1:0"}, wantFile: file, wantAddr: "127.0.0.1:0"},
+		{name: "hidden file", args: []string{hiddenFile}, wantErr: "hidden"},
 		{name: "help", args: []string{"-h"}, wantHelp: true},
 	}
 
@@ -58,6 +68,9 @@ func TestParseArgs(t *testing.T) {
 			if got.dir != c.wantDir {
 				t.Errorf("dir = %q, want %q", got.dir, c.wantDir)
 			}
+			if got.file != c.wantFile {
+				t.Errorf("file = %q, want %q", got.file, c.wantFile)
+			}
 			if got.addr != c.wantAddr {
 				t.Errorf("addr = %q, want %q", got.addr, c.wantAddr)
 			}
@@ -65,21 +78,56 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
-func TestHostForURL(t *testing.T) {
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
-	wildcard := host + ":8090"
+func TestURLHost(t *testing.T) {
+	const wildcard = "100.64.0.1"
 	cases := []struct{ in, want string }{
 		{"127.0.0.1:8090", "127.0.0.1:8090"},
-		{":8090", wildcard},
-		{"0.0.0.0:8090", wildcard},
-		{"[::]:8090", wildcard},
+		{":8090", wildcard + ":8090"},
+		{"0.0.0.0:8090", wildcard + ":8090"},
+		{"[::]:8090", wildcard + ":8090"},
 	}
 	for _, c := range cases {
-		if got := hostForURL(c.in); got != c.want {
-			t.Errorf("hostForURL(%q) = %q, want %q", c.in, got, c.want)
+		if got := urlHost(c.in, wildcard); got != c.want {
+			t.Errorf("urlHost(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestIsTailnetIP(t *testing.T) {
+	cases := []struct {
+		ip   string
+		want bool
+	}{
+		{"100.64.0.1", true},
+		{"100.79.39.117", true},
+		{"100.127.255.254", true},
+		{"100.63.255.255", false},
+		{"100.128.0.0", false},
+		{"192.168.1.1", false},
+		{"::1", false},
+	}
+	for _, c := range cases {
+		if got := isTailnetIP(net.ParseIP(c.ip)); got != c.want {
+			t.Errorf("isTailnetIP(%q) = %v, want %v", c.ip, got, c.want)
+		}
+	}
+}
+
+func TestPlainTextName(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+	}{
+		{"notes.md", true},
+		{"NOTES.MD", true},
+		{"report.weird", true},
+		{"README", true},
+		{"page.html", false},
+		{"style.css", false},
+	}
+	for _, c := range cases {
+		if got := plainTextName(c.name); got != c.want {
+			t.Errorf("plainTextName(%q) = %v, want %v", c.name, got, c.want)
 		}
 	}
 }
