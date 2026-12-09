@@ -30,6 +30,7 @@ func TestParseArgs(t *testing.T) {
 		wantFile        string
 		wantAddr        string
 		wantStatus      bool
+		wantStop        bool
 		wantHelpCommand bool
 		wantHelp        bool
 	}{
@@ -38,6 +39,9 @@ func TestParseArgs(t *testing.T) {
 		{name: "help command", args: []string{"help"}, wantHelpCommand: true},
 		{name: "help plus target", args: []string{"help", dir}, wantErr: "at most one"},
 		{name: "status", args: []string{"status"}, wantStatus: true, wantAddr: defaultAddr},
+		{name: "stop", args: []string{"stop"}, wantStop: true, wantAddr: defaultAddr},
+		{name: "stop and addr after", args: []string{"stop", "-addr", "127.0.0.1:0"}, wantStop: true, wantAddr: "127.0.0.1:0"},
+		{name: "stop plus target", args: []string{"stop", dir}, wantErr: "at most one"},
 		{name: "status and addr after", args: []string{"status", "-addr", "127.0.0.1:0"}, wantStatus: true, wantAddr: "127.0.0.1:0"},
 		{name: "status and addr before", args: []string{"-addr", "127.0.0.1:0", "status"}, wantStatus: true, wantAddr: "127.0.0.1:0"},
 		{name: "status plus target", args: []string{"status", dir}, wantErr: "at most one"},
@@ -81,6 +85,9 @@ func TestParseArgs(t *testing.T) {
 			}
 			if got.status != c.wantStatus {
 				t.Errorf("status = %v, want %v", got.status, c.wantStatus)
+			}
+			if got.stop != c.wantStop {
+				t.Errorf("stop = %v, want %v", got.stop, c.wantStop)
 			}
 			if got.help != c.wantHelpCommand {
 				t.Errorf("help = %v, want %v", got.help, c.wantHelpCommand)

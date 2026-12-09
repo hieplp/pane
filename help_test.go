@@ -11,6 +11,7 @@ func TestPrintHelp(t *testing.T) {
 	for _, want := range []string{
 		"pane [-addr addr] [dir|file]",
 		"pane status [-addr addr]",
+		"pane stop [-addr addr]",
 		"pane help",
 		"-addr addr",
 		"-h",

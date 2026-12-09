@@ -13,10 +13,11 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintf(w, "  %-*s %s\n", width, "pane [-addr addr] [dir|file]", "serve a folder, a file, or the current directory")
 	fmt.Fprintf(w, "  %-*s %s\n", width, "pane status [-addr addr]", "show a running pane's path, URL, and PID")
+	fmt.Fprintf(w, "  %-*s %s\n", width, "pane stop [-addr addr]", "stop the running pane")
 	fmt.Fprintf(w, "  %-*s %s\n", width, "pane help", "show this help")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Flags:")
-	fmt.Fprintf(w, "  %-*s %s\n", width, "-addr addr", "address to listen on, or to check with status")
+	fmt.Fprintf(w, "  %-*s %s\n", width, "-addr addr", "address to listen on, or to check or stop")
 	fmt.Fprintf(w, "  %-*s (default %q)\n", width, "", defaultAddr)
 	fmt.Fprintf(w, "  %-*s %s\n", width, "-h", "show this help")
 }

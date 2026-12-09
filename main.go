@@ -32,6 +32,7 @@ type config struct {
 	file   string // served file; empty when dir is set
 	addr   string
 	status bool
+	stop   bool
 	help   bool
 }
 
@@ -53,6 +54,12 @@ func main() {
 		}
 		return
 	}
+	if cfg.stop {
+		if !runStop(cfg.addr, os.Stdout) {
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(cfg, os.Stdout); err != nil {
 		log.Fatal(err)
 	}
@@ -63,7 +70,7 @@ func main() {
 // the current directory.
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
-	addr := fs.String("addr", defaultAddr, "address to listen on; with status, the address to check")
+	addr := fs.String("addr", defaultAddr, "address to listen on; with status or stop, the address to check")
 	fs.Usage = func() {
 		printHelp(fs.Output())
 	}
@@ -85,6 +92,9 @@ func parseArgs(args []string) (config, error) {
 	}
 	if len(targets) == 1 && targets[0] == "status" {
 		return config{status: true, addr: *addr}, nil
+	}
+	if len(targets) == 1 && targets[0] == "stop" {
+		return config{stop: true, addr: *addr}, nil
 	}
 	if len(targets) > 1 {
 		return config{}, errors.New("name at most one directory or file to serve")

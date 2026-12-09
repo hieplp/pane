@@ -13,5 +13,7 @@ crashed process as running.
   the only authentication boundary (ADR-0001).
 - `status` is a subcommand, so a path literally named `status` is served with
   `pane ./status`.
+- `pane stop` signals the reported PID, but only when the checked address is local, so a
+  status report from another host cannot target a local process.
 - A server started before this endpoint existed answers the probe with `404`; restart it
   after upgrading.

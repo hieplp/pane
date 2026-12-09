@@ -88,8 +88,22 @@ it. For a server started on another address, pass the same `-addr`:
 
 The check reads `/.pane-status` from the running server. That path is reserved and hidden,
 so it cannot shadow a served file; it reports the served path, public URL, and PID, and
-anything the tailnet ACL admits can read it. To serve a folder or file actually named
-`status` or `help`, write `pane ./status` or `pane ./help`.
+anything the tailnet ACL admits can read it. To serve a folder or file whose name matches
+a subcommand (`status`, `stop`, or `help`), prefix it: `pane ./status`.
+
+## Stop it
+
+`pane stop` sends the running server SIGTERM and waits for it to exit:
+
+```sh
+$ pane stop
+● pane stopped
+  pid      4242
+```
+
+It must run on the host serving pane, and `-addr` must name a local address (the default
+does). Use `-addr` for another loopback port: `pane stop -addr 127.0.0.1:8091`. It exits 1
+when no pane answers.
 
 ## Test
 
@@ -98,7 +112,8 @@ go test ./...
 go vet ./...
 ```
 
-The tests use only `t.TempDir()` fixtures and no network.
+The tests use `t.TempDir()` fixtures and loopback `httptest` servers; no external
+network.
 
 Read-only, no authentication: the tailnet ACL is the boundary
 ([ADR-0001](docs/adr/0001-tailnet-is-the-auth-boundary.md),

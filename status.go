@@ -47,11 +47,16 @@ func newStatusHandler(next http.Handler, st status) http.Handler {
 func runStatus(addr string, out io.Writer) bool {
 	st, err := statusOf(addr)
 	if err != nil {
-		fmt.Fprintf(out, "%s %s\n", paint(out, "31", "○"), err)
+		printDown(out, err)
 		return false
 	}
 	printStatus(out, st)
 	return true
+}
+
+// printDown writes the one-line failure with a red dot on a terminal.
+func printDown(out io.Writer, err error) {
+	fmt.Fprintf(out, "%s %s\n", paint(out, "31", "○"), err)
 }
 
 // printStatus writes the running block. The dot is green and the labels dim
