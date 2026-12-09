@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -63,9 +66,39 @@ func parseArgs(args []string) (config, error) {
 }
 
 // newHandler serves the root through boundaryFS, so the standard file server
-// never sees a hidden entry, an escape, or an error a client could probe.
+// never sees a hidden entry, an escape, or an error a client could probe. It
+// also names a plain-text type for files a browser would otherwise sniff and
+// run as HTML: markdown and unknown extensions.
 func newHandler(root *os.Root) http.Handler {
-	return http.FileServerFS(boundaryFS{root})
+	fsys := boundaryFS{root}
+	files := http.FileServerFS(fsys)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isPlainTextFile(fsys, r.URL.Path) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// isPlainTextFile reports whether target resolves to a regular file whose
+// extension has no browser type or is markdown. The stat keeps 404 responses
+// for hidden entries, escapes and missing paths identical to a missing path's.
+func isPlainTextFile(fsys boundaryFS, target string) bool {
+	if strings.HasSuffix(target, "/") {
+		return false
+	}
+	name := strings.TrimPrefix(path.Clean("/"+target), "/")
+	ext := strings.ToLower(path.Ext(name))
+	if ext != ".md" && mime.TypeByExtension(ext) != "" {
+		return false
+	}
+	f, err := fsys.Open(name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	return err == nil && info.Mode().IsRegular()
 }
 
 // run serves until SIGINT/SIGTERM, then shuts down within the timeout and
