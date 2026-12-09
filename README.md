@@ -19,7 +19,17 @@ directory and prints its absolute path at startup, so check that line before sha
 
 The default binds every interface (`0.0.0.0:8090`), so it answers on the host's tailnet
 address and on loopback; `-addr` overrides that and may go before or after the path.
-Startup prints the URL to open. Ctrl-C or SIGTERM shuts down within 5s.
+Ctrl-C or SIGTERM shuts down within 5s. Startup prints the URL to open:
+
+```sh
+● pane is running
+  serving  /home/you/project/thing
+  url      http://100.79.39.117:8090/
+  pid      4242
+```
+
+On a terminal the dot is green and the labels are dim; piped output stays plain
+(`NO_COLOR` also disables the color).
 
 - A **directory** is served as a tree: `/` serves its `index.html` when it exists,
   otherwise a **listing**.
@@ -52,8 +62,8 @@ boundary decisions.
 ## From another device
 
 1. Confirm both devices are on the tailnet (`tailscale status`).
-2. Start pane on the host and read the URL it prints; it uses the host's tailnet IP, so
-   it needs no DNS.
+2. Start pane on the host and open the `url` line it prints; it uses the host's tailnet
+   IP, so it needs no DNS.
 3. Open that URL on the other device, e.g. the MacBook. The tailnet name works too:
    `http://coder.tail01a065.ts.net:8090/`.
 
@@ -65,7 +75,20 @@ ss -ltn | grep 8090
 tailscale status
 ```
 
-A stopped process is the usual cause: pane only answers while it is running.
+A stopped process is the usual cause: pane only answers while it is running. `pane
+status` checks whether it is.
+
+## Check status
+
+`pane status` prints the same block for a running server and exits 0. It exits 1 when no
+pane answers and prints `○ pane is not running at 127.0.0.1:8090`, so scripts can test
+it. For a server started on another address, pass the same `-addr`:
+`pane status -addr 127.0.0.1:8091`.
+
+The check reads `/.pane-status` from the running server. That path is reserved and hidden,
+so it cannot shadow a served file; it reports the served path, public URL, and PID, and
+anything the tailnet ACL admits can read it. To serve a folder or file actually named
+`status`, write `pane ./status`.
 
 ## Test
 
@@ -79,4 +102,5 @@ The tests use only `t.TempDir()` fixtures and no network.
 Read-only, no authentication: the tailnet ACL is the boundary
 ([ADR-0001](docs/adr/0001-tailnet-is-the-auth-boundary.md),
 [ADR-0002](docs/adr/0002-tailnet-port-over-serve-mount.md)). The optional-path,
-file-or-directory shape is [ADR-0003](docs/adr/0003-serve-one-file-or-directory.md).
+file-or-directory shape is [ADR-0003](docs/adr/0003-serve-one-file-or-directory.md), and
+the status path is [ADR-0004](docs/adr/0004-status-is-a-reserved-path.md).

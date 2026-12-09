@@ -1,0 +1,118 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+)
+
+// statusPath is pane's own status response. It lives in the hidden namespace,
+// which is never a real entry, so it cannot shadow a served file.
+const statusPath = "/.pane-status"
+
+// status is what a running pane reports about itself.
+type status struct {
+	Serving string `json:"serving"`
+	URL     string `json:"url"`
+	PID     int    `json:"pid"`
+}
+
+// newStatusHandler answers statusPath before delegating every other request,
+// so the status response exists in directory and file mode alike.
+func newStatusHandler(next http.Handler, st status) http.Handler {
+	payload, _ := json.Marshal(st)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != statusPath {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(payload)
+	})
+}
+
+// runStatus prints the status of the pane answering on addr and reports
+// whether one answered.
+func runStatus(addr string, out io.Writer) bool {
+	st, err := statusOf(addr)
+	if err != nil {
+		fmt.Fprintf(out, "%s %s\n", paint(out, "31", "○"), err)
+		return false
+	}
+	printStatus(out, st)
+	return true
+}
+
+// printStatus writes the running block. The dot is green and the labels dim
+// only when out is a terminal, so piped output stays plain.
+func printStatus(out io.Writer, st status) {
+	fmt.Fprintf(out, "%s pane is running\n", paint(out, "32", "●"))
+	statusField(out, "serving", st.Serving)
+	statusField(out, "url", st.URL)
+	statusField(out, "pid", strconv.Itoa(st.PID))
+}
+
+func statusField(out io.Writer, label, value string) {
+	fmt.Fprintf(out, "  %s %s\n", paint(out, "2", fmt.Sprintf("%-8s", label)), value)
+}
+
+// paint wraps s in an ANSI color when out is a terminal and NO_COLOR is unset.
+func paint(out io.Writer, code, s string) string {
+	if os.Getenv("NO_COLOR") != "" {
+		return s
+	}
+	f, ok := out.(*os.File)
+	if !ok {
+		return s
+	}
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return s
+	}
+	return "\x1b[" + code + "m" + s + "\x1b[0m"
+}
+
+// statusOf probes addr for a running pane. Only a valid status response counts;
+// another server on the port is reported as such.
+func statusOf(addr string) (status, error) {
+	dial := dialAddr(addr)
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get("http://" + dial + statusPath)
+	if err != nil {
+		return status{}, fmt.Errorf("pane is not running at %s", dial)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return status{}, fmt.Errorf("something else is listening at %s, not pane", dial)
+	}
+	var st status
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil || st.Serving == "" || st.URL == "" {
+		return status{}, fmt.Errorf("something else is listening at %s, not pane", dial)
+	}
+	return st, nil
+}
+
+// dialAddr turns a listen address into one a client can dial: wildcard hosts
+// become loopback.
+func dialAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}

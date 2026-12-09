@@ -21,6 +21,10 @@ The single regular file pane exposes when started on a file. It is served at `/`
 under its own name; every other path is a missing file.
 _Avoid_: single-file mode, page
 
+**status**:
+A running pane's report of the served path, public URL, and PID, read by `pane status`.
+_Avoid_: health check, ping
+
 **hidden entry**:
 A file or directory whose name begins with `.`. Never served directly and never shown in
 a listing.

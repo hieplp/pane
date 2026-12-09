@@ -28,9 +28,10 @@ import (
 const defaultAddr = "0.0.0.0:8090"
 
 type config struct {
-	dir  string // served root; empty when file is set
-	file string // served file; empty when dir is set
-	addr string
+	dir    string // served root; empty when file is set
+	file   string // served file; empty when dir is set
+	addr   string
+	status bool
 }
 
 func main() {
@@ -40,6 +41,12 @@ func main() {
 	}
 	if err != nil {
 		log.Fatal(err)
+	}
+	if cfg.status {
+		if !runStatus(cfg.addr, os.Stdout) {
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(cfg, os.Stdout); err != nil {
 		log.Fatal(err)
@@ -51,9 +58,9 @@ func main() {
 // the current directory.
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
-	addr := fs.String("addr", defaultAddr, "address to listen on")
+	addr := fs.String("addr", defaultAddr, "address to listen on; with status, the address to check")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: pane [-addr addr] [dir|file]\n")
+		fmt.Fprintf(fs.Output(), "usage: pane [-addr addr] [dir|file]\n       pane status [-addr addr]\n")
 		fs.PrintDefaults()
 	}
 	// Parse in rounds so -addr may follow the path, as it naturally does.
@@ -68,6 +75,9 @@ func parseArgs(args []string) (config, error) {
 		}
 		targets = append(targets, args[0])
 		args = args[1:]
+	}
+	if len(targets) == 1 && targets[0] == "status" {
+		return config{status: true, addr: *addr}, nil
 	}
 	if len(targets) > 1 {
 		return config{}, errors.New("name at most one directory or file to serve")
@@ -186,12 +196,18 @@ func run(cfg config, out io.Writer) error {
 		return err
 	}
 
-	srv := &http.Server{Handler: handler}
 	display := target
 	if abs, err := filepath.Abs(target); err == nil {
 		display = abs
 	}
-	fmt.Fprintf(out, "pane serving %s at http://%s/\n", display, urlHost(ln.Addr().String(), defaultHost()))
+	st := status{
+		Serving: display,
+		URL:     "http://" + urlHost(ln.Addr().String(), defaultHost()) + "/",
+		PID:     os.Getpid(),
+	}
+	handler = newStatusHandler(handler, st)
+	srv := &http.Server{Handler: handler}
+	printStatus(out, st)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

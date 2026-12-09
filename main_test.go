@@ -25,14 +25,19 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 		// wantErr is a substring the error must name.
-		wantErr  string
-		wantDir  string
-		wantFile string
-		wantAddr string
-		wantHelp bool
+		wantErr    string
+		wantDir    string
+		wantFile   string
+		wantAddr   string
+		wantStatus bool
+		wantHelp   bool
 	}{
 		{name: "no target serves cwd", args: nil, wantDir: ".", wantAddr: defaultAddr},
 		{name: "addr only serves cwd", args: []string{"-addr", "127.0.0.1:0"}, wantDir: ".", wantAddr: "127.0.0.1:0"},
+		{name: "status", args: []string{"status"}, wantStatus: true, wantAddr: defaultAddr},
+		{name: "status and addr after", args: []string{"status", "-addr", "127.0.0.1:0"}, wantStatus: true, wantAddr: "127.0.0.1:0"},
+		{name: "status and addr before", args: []string{"-addr", "127.0.0.1:0", "status"}, wantStatus: true, wantAddr: "127.0.0.1:0"},
+		{name: "status plus target", args: []string{"status", dir}, wantErr: "at most one"},
 		{name: "two targets", args: []string{dir, file}, wantErr: "at most one"},
 		{name: "missing path", args: []string{"/nope/nope"}, wantErr: "/nope/nope"},
 		{name: "directory", args: []string{dir}, wantDir: dir, wantAddr: defaultAddr},
@@ -70,6 +75,9 @@ func TestParseArgs(t *testing.T) {
 			}
 			if got.file != c.wantFile {
 				t.Errorf("file = %q, want %q", got.file, c.wantFile)
+			}
+			if got.status != c.wantStatus {
+				t.Errorf("status = %v, want %v", got.status, c.wantStatus)
 			}
 			if got.addr != c.wantAddr {
 				t.Errorf("addr = %q, want %q", got.addr, c.wantAddr)
