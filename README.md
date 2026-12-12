@@ -1,11 +1,13 @@
 # pane
 
-Serve one directory tree or one file read-only over HTTP on your tailnet, so HTML
-written inside code-server can be opened in a real browser on another device.
+Serve one directory tree, one file, or several mockup folders read-only over HTTP on
+your tailnet, so HTML written inside code-server can be opened in a real browser on
+another device.
 
 ## Build and run
 
-Install once, then serve the folder you are in:
+Install once, then serve the folder you are in. [INSTALL.md](INSTALL.md) has the
+step-by-step version, including PATH setup, upgrades, and uninstalling.
 
 ```sh
 go build -o ~/.local/bin/pane
@@ -16,7 +18,8 @@ pane
 `pane` takes at most one path. `pane ~/other/thing` serves another folder,
 `pane report.html` serves just that file, and with no path it serves the current
 directory and prints its absolute path at startup. Check that line before you
-share the URL.
+share the URL. `pane mock` is the exception: it takes one or more directories and
+serves them together.
 
 The default binds every interface (`0.0.0.0:8090`), so it answers on the host's
 tailnet address and on loopback. `-addr` overrides the address and may go before or
@@ -61,6 +64,37 @@ so does any output with `NO_COLOR` set.
 - An **escape** (a request path or symlink resolving outside the **served root**) is
   answered exactly like a missing file: `404`.
 
+## Serve several mockup folders
+
+`pane mock` serves one or more directories under one listening port, each at
+`/<base-name>/`, where the base name is the name of the directory's absolute path.
+Mounts appear in argument order:
+
+```sh
+pane mock ~/project/checkout ~/project/settings
+# /checkout/  and  /settings/
+```
+
+- `GET /` returns a generated HTML page (`text/html`) linking every mount as
+  `/<name>/`. `GET /<name>` without the trailing slash is a `301` to `/<name>/`.
+- Inside a mount, pane behaves exactly as it does on a directory: `index.html`
+  when present, a **listing** otherwise, hidden entries and escapes `404`, and
+  `Range` requests served.
+- HTML, CSS, JavaScript, JSON and image files keep their browser `Content-Type`.
+  `.md` and unrecognised extensions are served as `text/plain` with
+  `X-Content-Type-Options: nosniff`.
+- URLs are not rewritten. Relative URLs (`fetch("data.json")`, `src="app.js"`)
+  work under the prefix. A root-absolute `/style.css` still points at the site
+  root and does not resolve inside a mount.
+- All mounts share one origin, so cookies and `localStorage` are shared across
+  mockups.
+
+Startup fails when no directory is given, when a path is not a directory, when a
+base name starts with `.` (a **hidden entry**), or when two directories share a
+base name. The serving line of the startup block shows the absolute directory
+paths joined with `, `. `pane status` and `pane stop` work on the same `-addr`
+port as any other pane.
+
 [GLOSSARY.md](GLOSSARY.md) defines the vocabulary and [docs/adr/](docs/adr/) records
 the boundary decisions.
 
@@ -99,8 +133,8 @@ The check reads `/.pane-status` from the running server. That path is reserved a
 hidden, so it cannot shadow a served file. It reports the served path, the public
 URL, and the PID, and anything the tailnet ACL admits can read it.
 
-A path whose name matches a subcommand (`status`, `stop`, or `help`) is served with a
-prefix or after a `--`: `pane ./status` or `pane -- status`.
+A path whose name matches a subcommand (`status`, `stop`, `help`, or `mock`) is
+served with a prefix or after a `--`: `pane ./status` or `pane -- status`.
 
 ## Stop it
 
@@ -129,5 +163,7 @@ network.
 Read-only, no authentication: the tailnet ACL is the boundary
 ([ADR-0001](docs/adr/0001-tailnet-is-the-auth-boundary.md),
 [ADR-0002](docs/adr/0002-tailnet-port-over-serve-mount.md)). The optional path, file
-or directory shape is [ADR-0003](docs/adr/0003-serve-one-file-or-directory.md), and
-the status path is [ADR-0004](docs/adr/0004-status-is-a-reserved-path.md).
+or directory shape is [ADR-0003](docs/adr/0003-serve-one-file-or-directory.md), the
+status path is [ADR-0004](docs/adr/0004-status-is-a-reserved-path.md), and serving
+several folders on one port is
+[ADR-0005](docs/adr/0005-one-port-with-name-prefixes.md).

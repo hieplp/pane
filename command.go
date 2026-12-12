@@ -49,8 +49,23 @@ type serveCommand struct {
 }
 
 func (c serveCommand) execute(out io.Writer) (int, error) {
-	defer c.target.close()
-	ln, err := net.Listen("tcp", c.addr)
+	return serveTarget(c.addr, c.target, out)
+}
+
+type mockCommand struct {
+	addr   string
+	target servedTarget
+}
+
+func (c mockCommand) execute(out io.Writer) (int, error) {
+	return serveTarget(c.addr, c.target, out)
+}
+
+// serveTarget listens and serves one target until a signal or a listener
+// failure, then closes the target.
+func serveTarget(addr string, target servedTarget, out io.Writer) (int, error) {
+	defer target.close()
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return 0, err
 	}
@@ -62,7 +77,7 @@ func (c serveCommand) execute(out io.Writer) (int, error) {
 		<-ctx.Done()
 		stop()
 	}()
-	if err := serve(ctx, ln, c.target, out); err != nil {
+	if err := serve(ctx, ln, target, out); err != nil {
 		return 0, err
 	}
 	return 0, nil
@@ -100,6 +115,19 @@ func parseArgs(args []string) (command, error) {
 	}
 	if *h || *helpFlag {
 		return helpCommand{}, nil
+	}
+	// mock takes every remaining word as a directory; the other subcommands stay
+	// single-target.
+	if len(targets) > 0 && targets[0] == "mock" {
+		dirs := append(targets[1:], literal...)
+		if len(dirs) == 0 {
+			return nil, errors.New("mock needs at least one directory to serve")
+		}
+		t, err := resolveMock(dirs)
+		if err != nil {
+			return nil, err
+		}
+		return mockCommand{addr: *addr, target: t}, nil
 	}
 	targets = append(targets, literal...)
 	if len(targets) > 1 {

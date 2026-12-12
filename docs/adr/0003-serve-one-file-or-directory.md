@@ -1,5 +1,7 @@
 # One optional path: a file, a directory, or the current directory
 
+_Status: accepted. The at-most-one-path clause is extended by ADR-0005 for `pane mock`._
+
 pane takes at most one path. A directory becomes the **served root**; a file becomes
 the **served file**, answered at `/` and under its own name and reopened per request.
 With no path, the current directory is the served root and startup prints its absolute

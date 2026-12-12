@@ -3,17 +3,19 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 type parseCase struct {
-	name     string
-	args     []string
-	wantErr  string
-	wantKind string
-	wantPath string
-	wantAddr string
+	name       string
+	args       []string
+	wantErr    string
+	wantKind   string
+	wantPath   string
+	wantAddr   string
+	wantMounts []string
 }
 
 func TestParseArgs(t *testing.T) {
@@ -30,6 +32,21 @@ func TestParseArgs(t *testing.T) {
 	if err := os.Mkdir(hiddenDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	mockBase := t.TempDir()
+	alpha := filepath.Join(mockBase, "alpha")
+	beta := filepath.Join(mockBase, "beta")
+	for _, d := range []string{alpha, beta} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dupA := filepath.Join(t.TempDir(), "page")
+	dupB := filepath.Join(t.TempDir(), "page")
+	for _, d := range []string{dupA, dupB} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	cases := []parseCase{
 		{name: "no target serves cwd", args: nil, wantKind: "serve-root", wantPath: ".", wantAddr: defaultAddr},
@@ -43,6 +60,16 @@ func TestParseArgs(t *testing.T) {
 		{name: "status and addr after", args: []string{"status", "-addr", "127.0.0.1:0"}, wantKind: "status", wantAddr: "127.0.0.1:0"},
 		{name: "status and addr before", args: []string{"-addr", "127.0.0.1:0", "status"}, wantKind: "status", wantAddr: "127.0.0.1:0"},
 		{name: "status plus target", args: []string{"status", dir}, wantErr: "at most one"},
+		{name: "mock one directory", args: []string{"mock", alpha}, wantKind: "mock", wantMounts: []string{"alpha"}, wantAddr: defaultAddr},
+		{name: "mock several directories", args: []string{"mock", alpha, beta}, wantKind: "mock", wantMounts: []string{"alpha", "beta"}, wantAddr: defaultAddr},
+		{name: "mock and addr after", args: []string{"mock", alpha, "-addr", "127.0.0.1:0"}, wantKind: "mock", wantMounts: []string{"alpha"}, wantAddr: "127.0.0.1:0"},
+		{name: "mock and addr before", args: []string{"-addr", "127.0.0.1:0", "mock", alpha, beta}, wantKind: "mock", wantMounts: []string{"alpha", "beta"}, wantAddr: "127.0.0.1:0"},
+		{name: "mock with double dash", args: []string{"mock", "--", alpha, beta}, wantKind: "mock", wantMounts: []string{"alpha", "beta"}, wantAddr: defaultAddr},
+		{name: "mock without a directory", args: []string{"mock"}, wantErr: "at least one"},
+		{name: "mock a file", args: []string{"mock", file}, wantErr: "not a directory"},
+		{name: "mock a hidden directory", args: []string{"mock", hiddenDir}, wantErr: "hidden"},
+		{name: "mock duplicate names", args: []string{"mock", dupA, dupB}, wantErr: "both mount"},
+		{name: "double dash before mock keeps it a path", args: []string{"--", "mock", alpha}, wantErr: "at most one"},
 		{name: "two targets", args: []string{dir, file}, wantErr: "at most one"},
 		{name: "missing path", args: []string{"/nope/nope"}, wantErr: "/nope/nope"},
 		{name: "directory", args: []string{dir}, wantKind: "serve-root", wantPath: dir, wantAddr: defaultAddr},
@@ -99,6 +126,25 @@ func assertParsedCommand(t *testing.T, got command, c parseCase) {
 		}
 		if cmd.addr != c.wantAddr {
 			t.Errorf("addr = %q, want %q", cmd.addr, c.wantAddr)
+		}
+	case mockCommand:
+		t.Cleanup(func() { cmd.target.close() })
+		if c.wantKind != "mock" {
+			t.Fatalf("command = %T, want %s", got, c.wantKind)
+		}
+		if cmd.addr != c.wantAddr {
+			t.Errorf("addr = %q, want %q", cmd.addr, c.wantAddr)
+		}
+		mock, ok := cmd.target.(*servedMock)
+		if !ok {
+			t.Fatalf("target = %T, want a served mock", cmd.target)
+		}
+		var names []string
+		for _, r := range mock.roots {
+			names = append(names, r.name)
+		}
+		if !slices.Equal(names, c.wantMounts) {
+			t.Errorf("mounts = %v, want %v", names, c.wantMounts)
 		}
 	case serveCommand:
 		t.Cleanup(func() { cmd.target.close() })

@@ -2,6 +2,11 @@
 
 ## Agent skills
 
+### pane usage
+
+Read `skills/pane/SKILL.md` before serving anything with pane. `INSTALL.md` covers
+installing and upgrading the binary.
+
 ### Issue tracker
 
 Issues live in GitHub Issues on `hieplp/pane`, driven by the `gh` CLI. See `docs/agents/issue-tracker.md`.
