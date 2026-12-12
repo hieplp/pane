@@ -121,6 +121,9 @@ func TestPageAssetsServeWithBrowserTypes(t *testing.T) {
 	if ctype := page.header.Get("Content-Type"); ctype != "text/html; charset=utf-8" {
 		t.Errorf("/ Content-Type = %q, want text/html", ctype)
 	}
+	if opts := page.header.Get("X-Content-Type-Options"); opts != "nosniff" {
+		t.Errorf("/ X-Content-Type-Options = %q, want nosniff", opts)
+	}
 
 	css := getResponse(t, s.h, "/style.css")
 	if css.status != http.StatusOK || string(css.body) != siteCSS {

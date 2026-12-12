@@ -62,6 +62,23 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
+// TestStatusOfRejectsNonPositivePID pins the guard that keeps pane stop from
+// signalling 0 or a negative PID, which reaches a whole process group.
+func TestStatusOfRejectsNonPositivePID(t *testing.T) {
+	for _, pid := range []int{0, -2} {
+		srv := httptest.NewServer(newStatusHandler(http.NotFoundHandler(), status{
+			Serving: "/tmp/thing",
+			URL:     "http://pane.test/",
+			PID:     pid,
+		}))
+		_, err := statusOf(strings.TrimPrefix(srv.URL, "http://"))
+		srv.Close()
+		if err == nil {
+			t.Errorf("statusOf(pid %d) = nil error, want the not-pane error", pid)
+		}
+	}
+}
+
 func TestStatusOfNotPane(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	addr := strings.TrimPrefix(srv.URL, "http://")

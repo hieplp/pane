@@ -271,4 +271,51 @@ func TestReadDirHonoursContract(t *testing.T) {
 	if len(entries) != 0 || err == nil {
 		t.Errorf("ReadDir(1) with only hidden entries = (%d entries, %v), want (0, non-nil error)", len(entries), err)
 	}
+
+	// A chunk that filters to empty mid-directory must not end the walk: the
+	// visible entry after the hidden ones still has to come back.
+	mixed := t.TempDir()
+	for _, name := range []string{"visible.txt", ".x", ".y", ".z"} {
+		if err := os.WriteFile(filepath.Join(mixed, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mf, err := boundaryFS{openRoot(t, mixed)}.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mf.Close()
+	var names []string
+	for {
+		entries, err := mf.(fs.ReadDirFile).ReadDir(1)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if err != nil {
+			break
+		}
+	}
+	if len(names) != 1 || names[0] != "visible.txt" {
+		t.Errorf("chunked ReadDir(1) past hidden entries = %v, want [visible.txt]", names)
+	}
+}
+
+// TestListingOmitsNamesThatCannotLoad covers a dirent name that is not a valid
+// fs path: the file exists but its own URL is a 404, so the listing must not
+// name it.
+func TestListingOmitsNamesThatCannotLoad(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bad\xffname.txt"), []byte("x"), 0o644); err != nil {
+		t.Skip("this filesystem rejects invalid UTF-8 names:", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fine.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := getResponse(t, newHandler(openRoot(t, dir)), "/").body
+	if !bytes.Contains(body, []byte("fine.txt")) {
+		t.Errorf("listing does not name fine.txt:\n%s", body)
+	}
+	if bytes.Contains(body, []byte("name.txt")) {
+		t.Errorf("listing names a file whose own page 404s:\n%s", body)
+	}
 }

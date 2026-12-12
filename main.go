@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -38,9 +39,6 @@ type config struct {
 
 func main() {
 	cfg, err := parseArgs(os.Args[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		os.Exit(0)
-	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -71,8 +69,16 @@ func main() {
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "address to listen on; with status or stop, the address to check")
+	h := fs.Bool("h", false, "show this help")
+	helpFlag := fs.Bool("help", false, "show this help")
 	fs.Usage = func() {
 		printHelp(fs.Output())
+	}
+	// "--" ends flag parsing for good: the words after it are targets even when
+	// one matches a subcommand.
+	var literal []string
+	if i := slices.Index(args, "--"); i >= 0 {
+		literal, args = args[i+1:], args[:i]
 	}
 	// Parse in rounds so -addr may follow the path, as it naturally does.
 	var targets []string
@@ -87,17 +93,22 @@ func parseArgs(args []string) (config, error) {
 		targets = append(targets, args[0])
 		args = args[1:]
 	}
-	if len(targets) == 1 && targets[0] == "help" {
+	if *h || *helpFlag {
 		return config{help: true}, nil
 	}
-	if len(targets) == 1 && targets[0] == "status" {
-		return config{status: true, addr: *addr}, nil
-	}
-	if len(targets) == 1 && targets[0] == "stop" {
-		return config{stop: true, addr: *addr}, nil
-	}
+	targets = append(targets, literal...)
 	if len(targets) > 1 {
 		return config{}, errors.New("name at most one directory or file to serve")
+	}
+	if len(targets) == 1 && len(literal) == 0 {
+		switch targets[0] {
+		case "help":
+			return config{help: true}, nil
+		case "status":
+			return config{status: true, addr: *addr}, nil
+		case "stop":
+			return config{stop: true, addr: *addr}, nil
+		}
 	}
 	target := "."
 	if len(targets) == 1 {
@@ -127,6 +138,7 @@ func newHandler(root *os.Root) http.Handler {
 	fsys := boundaryFS{root}
 	files := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if isPlainTextFile(fsys, r.URL.Path) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		}
@@ -173,6 +185,7 @@ func newFileHandler(name string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		f, err := os.Open(name)
 		if err != nil {
 			http.NotFound(w, r)
@@ -223,7 +236,12 @@ func run(cfg config, out io.Writer) error {
 		PID:     os.Getpid(),
 	}
 	handler = newStatusHandler(handler, st)
-	srv := &http.Server{Handler: handler}
+	// No WriteTimeout: it would cut a large download short.
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	printStatus(out, st)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -236,6 +254,8 @@ func run(cfg config, out io.Writer) error {
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
+		// Restore the default disposition so a second Ctrl-C stops at once.
+		stop()
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

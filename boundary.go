@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -22,6 +21,11 @@ func (b boundaryFS) Open(name string) (fs.File, error) {
 	if !noHiddenEntry(name) {
 		return nil, fs.ErrNotExist
 	}
+	// Stat first: opening a FIFO waits for a writer and would hang the request.
+	info, err := b.root.Stat(name)
+	if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
+		return nil, fs.ErrNotExist
+	}
 	f, err := b.root.Open(name)
 	if err != nil {
 		return nil, fs.ErrNotExist
@@ -29,8 +33,8 @@ func (b boundaryFS) Open(name string) (fs.File, error) {
 	return boundaryFile{root: b.root, name: name, File: f}, nil
 }
 
-// boundaryFile drops hidden entries and entries that do not resolve inside the
-// served root from directory reads, so listings name nothing unservable.
+// boundaryFile is an entry opened under the served root. Its directory reads
+// drop what the served tree must not expose.
 type boundaryFile struct {
 	root *os.Root
 	name string
@@ -40,29 +44,32 @@ type boundaryFile struct {
 // ReadDir drops hidden entries and entries that do not resolve inside the
 // served root, so listings name nothing unservable.
 func (f boundaryFile) ReadDir(n int) ([]fs.DirEntry, error) {
-	entries, err := f.File.ReadDir(n)
-	kept := entries[:0]
-	for _, e := range entries {
-		if f.listable(e) {
-			kept = append(kept, e)
+	// A chunk can filter to empty mid-directory, so keep reading: io.EOF has to
+	// mean the real end.
+	for {
+		entries, err := f.File.ReadDir(n)
+		kept := entries[:0]
+		for _, e := range entries {
+			if f.listable(e) {
+				kept = append(kept, e)
+			}
+		}
+		if len(kept) > 0 || err != nil || n <= 0 {
+			return kept, err
 		}
 	}
-	// fs.ReadDirFile requires a non-nil error for an empty slice, and n > 0
-	// caps the count, so filtered chunks can come back short.
-	if n > 0 && len(kept) == 0 && err == nil {
-		return kept, io.EOF
-	}
-	return kept, err
 }
 
 // listable reports whether an entry's own page loads: hidden names never list,
 // entries that do not resolve inside the served root are dropped, and so are
 // unreadable entries, rather than listing a link that only 404s.
 func (f boundaryFile) listable(e fs.DirEntry) bool {
-	if hidden(e.Name()) {
+	// A dirent name is raw bytes, so this also drops names that are not a valid
+	// fs path and would 404 if listed.
+	name := path.Join(f.name, e.Name())
+	if !noHiddenEntry(name) {
 		return false
 	}
-	name := path.Join(f.name, e.Name())
 	typ := e.Type()
 	if typ&fs.ModeSymlink != 0 {
 		info, err := f.root.Stat(name)

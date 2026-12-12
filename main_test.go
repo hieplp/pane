@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"flag"
 	"net"
 	"os"
 	"path/filepath"
@@ -32,7 +30,6 @@ func TestParseArgs(t *testing.T) {
 		wantStatus      bool
 		wantStop        bool
 		wantHelpCommand bool
-		wantHelp        bool
 	}{
 		{name: "no target serves cwd", args: nil, wantDir: ".", wantAddr: defaultAddr},
 		{name: "addr only serves cwd", args: []string{"-addr", "127.0.0.1:0"}, wantDir: ".", wantAddr: "127.0.0.1:0"},
@@ -53,18 +50,16 @@ func TestParseArgs(t *testing.T) {
 		{name: "addr after file", args: []string{file, "-addr", "127.0.0.1:0"}, wantFile: file, wantAddr: "127.0.0.1:0"},
 		{name: "addr equals after file", args: []string{file, "-addr=127.0.0.1:0"}, wantFile: file, wantAddr: "127.0.0.1:0"},
 		{name: "hidden file", args: []string{hiddenFile}, wantErr: "hidden"},
-		{name: "help", args: []string{"-h"}, wantHelp: true},
+		{name: "help", args: []string{"-h"}, wantHelpCommand: true},
+		{name: "long help", args: []string{"-help"}, wantHelpCommand: true},
+		{name: "double dash keeps a subcommand name as a path", args: []string{"--", "status"}, wantErr: "status"},
+		{name: "double dash keeps a dash name as a path", args: []string{"--", "-weird"}, wantErr: "-weird"},
+		{name: "double dash after target", args: []string{dir, "--", "x"}, wantErr: "at most one"},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := parseArgs(c.args)
-			if c.wantHelp {
-				if !errors.Is(err, flag.ErrHelp) {
-					t.Fatalf("parseArgs(%q) error = %v, want flag.ErrHelp", c.args, err)
-				}
-				return
-			}
 			if c.wantErr != "" {
 				if err == nil {
 					t.Fatalf("parseArgs(%q) = %+v, want error naming %q", c.args, got, c.wantErr)

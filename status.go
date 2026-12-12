@@ -2,12 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -94,15 +95,19 @@ func statusOf(addr string) (status, error) {
 	dial := dialAddr(addr)
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get("http://" + dial + statusPath)
-	if err != nil {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		// The common case: nothing is listening, and the address says enough.
 		return status{}, fmt.Errorf("pane is not running at %s", dial)
+	}
+	if err != nil {
+		return status{}, fmt.Errorf("pane is not running at %s: %w", dial, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return status{}, fmt.Errorf("something else is listening at %s, not pane", dial)
 	}
 	var st status
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil || st.Serving == "" || st.URL == "" {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil || st.Serving == "" || st.URL == "" || st.PID <= 0 {
 		return status{}, fmt.Errorf("something else is listening at %s, not pane", dial)
 	}
 	return st, nil
@@ -111,13 +116,5 @@ func statusOf(addr string) (status, error) {
 // dialAddr turns a listen address into one a client can dial: wildcard hosts
 // become loopback.
 func dialAddr(addr string) string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return addr
-	}
-	switch host {
-	case "", "0.0.0.0", "::":
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, port)
+	return urlHost(addr, "127.0.0.1")
 }
