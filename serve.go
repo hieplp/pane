@@ -55,7 +55,7 @@ func isPlainTextFile(fsys boundaryFS, target string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	return err == nil && info.Mode().IsRegular()
 }
@@ -81,12 +81,12 @@ func newFileHandler(name string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		f, err := os.Open(name)
+		f, err := os.Open(name) //nolint:gosec // G304: name is the served file the operator chose.
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		info, err := f.Stat()
 		if err != nil || !info.Mode().IsRegular() {
 			http.NotFound(w, r)
@@ -128,7 +128,7 @@ func serve(ctx context.Context, ln net.Listener, tgt servedTarget, out io.Writer
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		// A response still streaming past the timeout is not a failure: stop
 		// the server outright and report a clean exit.
-		srv.Close()
+		_ = srv.Close()
 	}
 	return nil
 }

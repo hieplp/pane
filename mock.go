@@ -52,11 +52,11 @@ func resolveMock(paths []string) (servedTarget, error) {
 	m := &servedMock{}
 	byName := make(map[string]string, len(paths))
 	fail := func(err error) (servedTarget, error) {
-		m.close()
+		_ = m.close()
 		return nil, err
 	}
 	for _, p := range paths {
-		info, err := os.Stat(p)
+		info, err := os.Stat(p) //nolint:gosec // G703: p is the operator's mock directory.
 		if err != nil {
 			return fail(fmt.Errorf("%s: %w", p, err))
 		}
@@ -109,6 +109,7 @@ func newMockHandler(roots []mockRoot) http.Handler {
 				if r.URL.RawQuery != "" {
 					loc += "?" + r.URL.RawQuery
 				}
+				//nolint:gosec // G710: loc is built from the request path, same origin.
 				http.Redirect(w, r, loc, http.StatusMovedPermanently)
 				return
 			}

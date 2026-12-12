@@ -10,7 +10,7 @@ import (
 
 func TestStatusHandler(t *testing.T) {
 	want := status{Serving: "/tmp/thing", URL: "http://pane.test/", PID: 42}
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	})
 	h := newStatusHandler(next, want)
@@ -38,7 +38,7 @@ func TestStatusHandler(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, statusPath, nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, statusPath, nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST status = %d, want 405", rec.Code)
 	}

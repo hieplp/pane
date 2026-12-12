@@ -41,7 +41,7 @@ func (t *servedFile) close() error { return nil }
 // Opening here, not at request time, makes a permission or hidden-entry failure
 // a startup error.
 func resolveTarget(targetPath string) (servedTarget, error) {
-	info, err := os.Stat(targetPath)
+	info, err := os.Stat(targetPath) //nolint:gosec // G703: targetPath is the operator's argument.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", targetPath, err)
 	}

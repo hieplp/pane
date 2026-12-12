@@ -43,8 +43,9 @@ func TestServeStopsOnContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tgt.close()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	defer func() { _ = tgt.close() }()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +60,14 @@ func TestServeStopsOnContext(t *testing.T) {
 	client := &http.Client{Timeout: time.Second}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		resp, err := client.Get(url)
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
 		if err == nil {
 			body, readErr := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if readErr != nil {
 				t.Fatal(readErr)
 			}
@@ -93,7 +98,12 @@ func TestServeStopsOnContext(t *testing.T) {
 		Timeout:   200 * time.Millisecond,
 		Transport: &http.Transport{DisableKeepAlives: true},
 	}
-	if _, err := closed.Get(url); err == nil {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := closed.Do(req); err == nil {
+		_ = resp.Body.Close()
 		t.Error("server still answers after shutdown")
 	}
 }

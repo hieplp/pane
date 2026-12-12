@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +47,7 @@ func newStatusHandler(next http.Handler, st status) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(payload)
+		_, _ = w.Write(payload)
 	})
 }
 
@@ -115,7 +116,11 @@ func paint(out io.Writer, code, s string) string {
 func statusOf(addr string) (status, error) {
 	dial := dialAddr(addr)
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get("http://" + dial + statusPath)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+dial+statusPath, nil)
+	if err != nil {
+		return status{}, fmt.Errorf("pane is not running at %s: %w", dial, err)
+	}
+	resp, err := client.Do(req)
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		// The common case: nothing is listening, and the address says enough.
 		return status{}, fmt.Errorf("pane is not running at %s", dial)

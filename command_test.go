@@ -127,31 +127,23 @@ func assertParsedCommand(t *testing.T, got command, c parseCase) {
 		if cmd.addr != c.wantAddr {
 			t.Errorf("addr = %q, want %q", cmd.addr, c.wantAddr)
 		}
-	case mockCommand:
-		t.Cleanup(func() { cmd.target.close() })
-		if c.wantKind != "mock" {
-			t.Fatalf("command = %T, want %s", got, c.wantKind)
-		}
-		if cmd.addr != c.wantAddr {
-			t.Errorf("addr = %q, want %q", cmd.addr, c.wantAddr)
-		}
-		mock, ok := cmd.target.(*servedMock)
-		if !ok {
-			t.Fatalf("target = %T, want a served mock", cmd.target)
-		}
-		var names []string
-		for _, r := range mock.roots {
-			names = append(names, r.name)
-		}
-		if !slices.Equal(names, c.wantMounts) {
-			t.Errorf("mounts = %v, want %v", names, c.wantMounts)
-		}
 	case serveCommand:
-		t.Cleanup(func() { cmd.target.close() })
+		t.Cleanup(func() { _ = cmd.target.close() })
 		if cmd.addr != c.wantAddr {
 			t.Errorf("addr = %q, want %q", cmd.addr, c.wantAddr)
 		}
 		switch tgt := cmd.target.(type) {
+		case *servedMock:
+			if c.wantKind != "mock" {
+				t.Fatalf("target = served mock, want %s", c.wantKind)
+			}
+			var names []string
+			for _, r := range tgt.roots {
+				names = append(names, r.name)
+			}
+			if !slices.Equal(names, c.wantMounts) {
+				t.Errorf("mounts = %v, want %v", names, c.wantMounts)
+			}
 		case *servedRoot:
 			if c.wantKind != "serve-root" {
 				t.Fatalf("target = served root, want %s", c.wantKind)

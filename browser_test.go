@@ -149,7 +149,7 @@ func TestRangeReturnsExactlyRequestedBytes(t *testing.T) {
 		{"bytes=-3", "789", "bytes 7-9/10"},
 	}
 	for _, c := range cases {
-		req := httptest.NewRequest(http.MethodGet, "/range.txt", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/range.txt", nil)
 		req.Header.Set("Range", c.rangeHeader)
 		rec := httptest.NewRecorder()
 		s.h.ServeHTTP(rec, req)
@@ -245,7 +245,7 @@ func TestMalformedAndOversizedPathsDoNotCrash(t *testing.T) {
 		"/../../" + long,
 	}
 	for _, target := range targets {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		req.URL.Path = target
 		rec := httptest.NewRecorder()
 		func() {

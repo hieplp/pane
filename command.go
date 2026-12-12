@@ -52,23 +52,10 @@ func (c serveCommand) execute(out io.Writer) (int, error) {
 	return serveTarget(c.addr, c.target, out)
 }
 
-type mockCommand struct {
-	addr   string
-	target servedTarget
-}
-
-func (c mockCommand) execute(out io.Writer) (int, error) {
-	return serveTarget(c.addr, c.target, out)
-}
-
 // serveTarget listens and serves one target until a signal or a listener
 // failure, then closes the target.
 func serveTarget(addr string, target servedTarget, out io.Writer) (int, error) {
-	defer target.close()
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return 0, err
-	}
+	defer func() { _ = target.close() }()
 	// A second Ctrl-C stops at once: restore the default disposition as soon as
 	// the first signal cancels the context.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -77,6 +64,11 @@ func serveTarget(addr string, target servedTarget, out io.Writer) (int, error) {
 		<-ctx.Done()
 		stop()
 	}()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", addr)
+	if err != nil {
+		return 0, err
+	}
 	if err := serve(ctx, ln, target, out); err != nil {
 		return 0, err
 	}
@@ -87,6 +79,29 @@ func serveTarget(addr string, target servedTarget, out io.Writer) (int, error) {
 // loudly rather than expose a different tree or file. With no path it serves
 // the current directory.
 func parseArgs(args []string) (command, error) {
+	opts, words, literal, err := parseFlags(args)
+	if err != nil {
+		return nil, err
+	}
+	return commandFor(opts, words, literal)
+}
+
+// options is what the flag set decided, before the words become a target.
+type options struct {
+	addr string
+	help bool
+}
+
+// usageError is a flag error the flag set already printed with the usage block,
+// so main must not print it a second time.
+type usageError struct{ err error }
+
+func (e usageError) Error() string { return e.err.Error() }
+
+// parseFlags parses in rounds so -addr may follow the path, as it naturally
+// does. "--" ends flag parsing for good: the words after it are returned apart
+// so one matching a subcommand stays a path.
+func parseFlags(args []string) (options, []string, []string, error) {
 	fs := flag.NewFlagSet("pane", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "address to listen on; with status or stop, the address to check")
 	h := fs.Bool("h", false, "show this help")
@@ -94,32 +109,33 @@ func parseArgs(args []string) (command, error) {
 	fs.Usage = func() {
 		printHelp(fs.Output())
 	}
-	// "--" ends flag parsing for good: the words after it are targets even when
-	// one matches a subcommand.
 	var literal []string
 	if i := slices.Index(args, "--"); i >= 0 {
 		literal, args = args[i+1:], args[:i]
 	}
-	// Parse in rounds so -addr may follow the path, as it naturally does.
-	var targets []string
+	var words []string
 	for {
 		if err := fs.Parse(args); err != nil {
-			return nil, err
+			return options{}, nil, nil, usageError{err}
 		}
 		args = fs.Args()
 		if len(args) == 0 {
 			break
 		}
-		targets = append(targets, args[0])
+		words = append(words, args[0])
 		args = args[1:]
 	}
-	if *h || *helpFlag {
+	return options{addr: *addr, help: *h || *helpFlag}, words, literal, nil
+}
+
+// commandFor turns the parsed words into the command to run. mock takes every
+// remaining word as a directory; the other subcommands stay single-target.
+func commandFor(opts options, words, literal []string) (command, error) {
+	if opts.help {
 		return helpCommand{}, nil
 	}
-	// mock takes every remaining word as a directory; the other subcommands stay
-	// single-target.
-	if len(targets) > 0 && targets[0] == "mock" {
-		dirs := append(targets[1:], literal...)
+	if len(words) > 0 && words[0] == "mock" {
+		dirs := slices.Concat(words[1:], literal)
 		if len(dirs) == 0 {
 			return nil, errors.New("mock needs at least one directory to serve")
 		}
@@ -127,29 +143,29 @@ func parseArgs(args []string) (command, error) {
 		if err != nil {
 			return nil, err
 		}
-		return mockCommand{addr: *addr, target: t}, nil
+		return serveCommand{addr: opts.addr, target: t}, nil
 	}
-	targets = append(targets, literal...)
-	if len(targets) > 1 {
+	words = slices.Concat(words, literal)
+	if len(words) > 1 {
 		return nil, errors.New("name at most one directory or file to serve")
 	}
-	if len(targets) == 1 && len(literal) == 0 {
-		switch targets[0] {
+	if len(words) == 1 && len(literal) == 0 {
+		switch words[0] {
 		case "help":
 			return helpCommand{}, nil
 		case "status":
-			return statusCommand{addr: *addr}, nil
+			return statusCommand{addr: opts.addr}, nil
 		case "stop":
-			return stopCommand{addr: *addr}, nil
+			return stopCommand{addr: opts.addr}, nil
 		}
 	}
 	targetPath := "."
-	if len(targets) == 1 {
-		targetPath = targets[0]
+	if len(words) == 1 {
+		targetPath = words[0]
 	}
 	t, err := resolveTarget(targetPath)
 	if err != nil {
 		return nil, err
 	}
-	return serveCommand{addr: *addr, target: t}, nil
+	return serveCommand{addr: opts.addr, target: t}, nil
 }

@@ -37,7 +37,7 @@ func newMockFixture(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { tgt.close() })
+	t.Cleanup(func() { _ = tgt.close() })
 	return tgt.handler()
 }
 
@@ -122,7 +122,7 @@ func TestMockIndexEscapesMountNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tgt.close()
+	defer func() { _ = tgt.close() }()
 
 	h := tgt.handler()
 	if body := string(getResponse(t, h, "/").body); !strings.Contains(body, `href="/a&amp;b/"`) {
@@ -167,7 +167,7 @@ func TestResolveMockRejectsBadMounts(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			tgt, err := resolveMock(c.paths)
 			if err == nil {
-				tgt.close()
+				_ = tgt.close()
 				t.Fatalf("resolveMock(%q) = %T, want error naming %q", c.paths, tgt, c.want)
 			}
 			if !strings.Contains(err.Error(), c.want) {
@@ -190,7 +190,7 @@ func TestMockDisplayJoinsPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tgt.close()
+	defer func() { _ = tgt.close() }()
 	want := absPath(alpha) + ", " + absPath(beta)
 	if got := tgt.display(); got != want {
 		t.Errorf("display = %q, want %q", got, want)

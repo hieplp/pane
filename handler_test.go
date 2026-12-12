@@ -24,7 +24,7 @@ type response struct {
 func getResponse(t *testing.T, h http.Handler, target string) response {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil))
 	res := rec.Result()
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
@@ -41,7 +41,7 @@ func openRoot(t *testing.T, dir string) *os.Root {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { root.Close() })
+	t.Cleanup(func() { _ = root.Close() })
 	return root
 }
 
@@ -266,8 +266,12 @@ func TestReadDirHonoursContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	entries, err := f.(fs.ReadDirFile).ReadDir(1)
+	defer func() { _ = f.Close() }()
+	df, ok := f.(fs.ReadDirFile)
+	if !ok {
+		t.Fatalf("Open(.) = %T, want an fs.ReadDirFile", f)
+	}
+	entries, err := df.ReadDir(1)
 	if len(entries) != 0 || err == nil {
 		t.Errorf("ReadDir(1) with only hidden entries = (%d entries, %v), want (0, non-nil error)", len(entries), err)
 	}
@@ -284,10 +288,14 @@ func TestReadDirHonoursContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mf.Close()
+	defer func() { _ = mf.Close() }()
+	dirfile, ok := mf.(fs.ReadDirFile)
+	if !ok {
+		t.Fatalf("Open(.) = %T, want an fs.ReadDirFile", mf)
+	}
 	var names []string
 	for {
-		entries, err := mf.(fs.ReadDirFile).ReadDir(1)
+		entries, err := dirfile.ReadDir(1)
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}

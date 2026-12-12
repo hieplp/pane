@@ -5,20 +5,28 @@
 package main
 
 import (
-	"log"
+	"errors"
+	"fmt"
 	"os"
 )
 
 func main() {
 	cmd, err := parseArgs(os.Args[1:])
 	if err != nil {
-		log.Fatal(err)
+		fail(err)
 	}
 	code, err := cmd.execute(os.Stdout)
 	if err != nil {
-		log.Fatal(err)
+		fail(err)
 	}
-	if code != 0 {
-		os.Exit(code)
+	os.Exit(code)
+}
+
+// fail exits with one plain stderr line; pane's output carries no timestamps.
+// A flag error already printed its message and the usage block.
+func fail(err error) {
+	if _, ok := errors.AsType[usageError](err); !ok {
+		fmt.Fprintln(os.Stderr, "pane:", err)
 	}
+	os.Exit(1)
 }

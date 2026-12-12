@@ -64,7 +64,7 @@ func (f boundaryFile) listable(e fs.DirEntry) bool {
 	if err != nil {
 		return false
 	}
-	file.Close()
+	_ = file.Close()
 	return true
 }
 

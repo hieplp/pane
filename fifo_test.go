@@ -23,7 +23,7 @@ func TestFIFODoesNotHangRequest(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/pipe", nil))
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/pipe", nil))
 		done <- rec.Code
 	}()
 	select {

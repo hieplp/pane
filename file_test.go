@@ -13,7 +13,7 @@ import (
 // getWith is getResponse with request headers, for range requests.
 func getWith(t *testing.T, h http.Handler, target string, header map[string]string) response {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
