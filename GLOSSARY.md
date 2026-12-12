@@ -39,3 +39,7 @@ _Avoid_: traversal, sandbox violation
 **listing**:
 The generated index pane returns for a directory that has no `index.html`.
 _Avoid_: autoindex, directory browser
+
+**served target**:
+The one path pane was started on, resolved to a **served root** or a **served file** before the server listens.
+_Avoid_: target, serve target, source

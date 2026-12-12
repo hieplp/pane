@@ -23,6 +23,13 @@ type status struct {
 	PID     int    `json:"pid"`
 }
 
+// valid reports whether a report is complete enough to act on. It also keeps
+// pane stop from signalling pid 0 or a negative pid, which reaches a process
+// group.
+func (s status) valid() bool {
+	return s.Serving != "" && s.URL != "" && s.PID > 0
+}
+
 // newStatusHandler answers statusPath before delegating every other request,
 // so the status response exists in directory and file mode alike.
 func newStatusHandler(next http.Handler, st status) http.Handler {
@@ -60,17 +67,31 @@ func printDown(out io.Writer, err error) {
 	fmt.Fprintf(out, "%s %s\n", paint(out, "31", "○"), err)
 }
 
-// printStatus writes the running block. The dot is green and the labels dim
-// only when out is a terminal, so piped output stays plain.
+// printStatus writes the running block.
 func printStatus(out io.Writer, st status) {
-	fmt.Fprintf(out, "%s pane is running\n", paint(out, "32", "●"))
-	statusField(out, "serving", st.Serving)
-	statusField(out, "url", st.URL)
-	statusField(out, "pid", strconv.Itoa(st.PID))
+	printBlock(out, "pane is running",
+		reportField{"serving", st.Serving},
+		reportField{"url", st.URL},
+		reportField{"pid", strconv.Itoa(st.PID)},
+	)
 }
 
-func statusField(out io.Writer, label, value string) {
-	fmt.Fprintf(out, "  %s %s\n", paint(out, "2", fmt.Sprintf("%-8s", label)), value)
+type reportField struct {
+	label, value string
+}
+
+// printBlock is the one renderer for a dot-led block, shared by startup,
+// status, and stop. The dot is green and the labels dim only when out is a
+// terminal, so piped output stays plain.
+func printBlock(out io.Writer, title string, fields ...reportField) {
+	fmt.Fprintf(out, "%s %s\n", paint(out, "32", "●"), title)
+	for _, f := range fields {
+		printField(out, f)
+	}
+}
+
+func printField(out io.Writer, f reportField) {
+	fmt.Fprintf(out, "  %s %s\n", paint(out, "2", fmt.Sprintf("%-8s", f.label)), f.value)
 }
 
 // paint wraps s in an ANSI color when out is a terminal and NO_COLOR is unset.
@@ -107,14 +128,8 @@ func statusOf(addr string) (status, error) {
 		return status{}, fmt.Errorf("something else is listening at %s, not pane", dial)
 	}
 	var st status
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil || st.Serving == "" || st.URL == "" || st.PID <= 0 {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil || !st.valid() {
 		return status{}, fmt.Errorf("something else is listening at %s, not pane", dial)
 	}
 	return st, nil
-}
-
-// dialAddr turns a listen address into one a client can dial: wildcard hosts
-// become loopback.
-func dialAddr(addr string) string {
-	return urlHost(addr, "127.0.0.1")
 }

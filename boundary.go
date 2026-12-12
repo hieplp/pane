@@ -18,17 +18,9 @@ type boundaryFS struct {
 }
 
 func (b boundaryFS) Open(name string) (fs.File, error) {
-	if !noHiddenEntry(name) {
-		return nil, fs.ErrNotExist
-	}
-	// Stat first: opening a FIFO waits for a writer and would hang the request.
-	info, err := b.root.Stat(name)
-	if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
-		return nil, fs.ErrNotExist
-	}
-	f, err := b.root.Open(name)
+	f, err := openServable(b.root, name, nil)
 	if err != nil {
-		return nil, fs.ErrNotExist
+		return nil, err
 	}
 	return boundaryFile{root: b.root, name: name, File: f}, nil
 }
@@ -67,26 +59,45 @@ func (f boundaryFile) listable(e fs.DirEntry) bool {
 	// A dirent name is raw bytes, so this also drops names that are not a valid
 	// fs path and would 404 if listed.
 	name := path.Join(f.name, e.Name())
-	if !noHiddenEntry(name) {
-		return false
-	}
 	typ := e.Type()
-	if typ&fs.ModeSymlink != 0 {
-		info, err := f.root.Stat(name)
-		if err != nil {
-			return false
-		}
-		typ = info.Mode().Type()
-	}
-	if !typ.IsRegular() && !typ.IsDir() {
-		return false
-	}
-	file, err := f.root.Open(name)
+	file, err := openServable(f.root, name, &typ)
 	if err != nil {
 		return false
 	}
 	file.Close()
 	return true
+}
+
+// openServable applies the one rule for what may be opened under the served
+// root: a valid fs path with no hidden element, resolving to a regular file or
+// a directory. Every failure is fs.ErrNotExist.
+//
+// typ is the dirent type when the caller already knows it; nil for a request
+// path, which must be stat'ed first so a FIFO is rejected before open waits for
+// a writer.
+func openServable(root *os.Root, name string, typ *fs.FileMode) (*os.File, error) {
+	if !noHiddenEntry(name) {
+		return nil, fs.ErrNotExist
+	}
+	mode := fs.FileMode(0)
+	if typ != nil {
+		mode = *typ
+	}
+	if typ == nil || mode&fs.ModeSymlink != 0 {
+		info, err := root.Stat(name)
+		if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
+			return nil, fs.ErrNotExist
+		}
+		mode = info.Mode()
+	}
+	if !mode.IsRegular() && !mode.IsDir() {
+		return nil, fs.ErrNotExist
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, fs.ErrNotExist
+	}
+	return f, nil
 }
 
 // hidden reports whether a single path element is a hidden entry.

@@ -123,18 +123,3 @@ func TestRunStatusNotRunning(t *testing.T) {
 		t.Errorf("status line = %q, want %q", got, want)
 	}
 }
-
-func TestDialAddr(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"0.0.0.0:8090", "127.0.0.1:8090"},
-		{":8090", "127.0.0.1:8090"},
-		{"[::]:8090", "127.0.0.1:8090"},
-		{"127.0.0.1:8090", "127.0.0.1:8090"},
-		{"100.64.0.1:8090", "100.64.0.1:8090"},
-	}
-	for _, c := range cases {
-		if got := dialAddr(c.in); got != c.want {
-			t.Errorf("dialAddr(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}

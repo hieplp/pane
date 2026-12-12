@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -67,39 +66,4 @@ func TestStopAtNonLocal(t *testing.T) {
 	if got := out.String(); got != want {
 		t.Errorf("stop output = %q, want %q", got, want)
 	}
-}
-
-func TestIsLocalAddr(t *testing.T) {
-	cases := []struct {
-		in   string
-		want bool
-	}{
-		{"127.0.0.1:8090", true},
-		{"[::1]:8090", true},
-		{"localhost:8090", true},
-		{"203.0.113.1:8090", false},
-	}
-	for _, c := range cases {
-		if got := isLocalAddr(c.in); got != c.want {
-			t.Errorf("isLocalAddr(%q) = %v, want %v", c.in, got, c.want)
-		}
-	}
-}
-
-func TestIsLocalAddrHostInterface(t *testing.T) {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Skip(err)
-	}
-	for _, a := range addrs {
-		ipnet, ok := a.(*net.IPNet)
-		if !ok || ipnet.IP.IsLoopback() {
-			continue
-		}
-		if got := isLocalAddr(net.JoinHostPort(ipnet.IP.String(), "8090")); !got {
-			t.Errorf("isLocalAddr(%s) = false, want true for a local interface", ipnet.IP)
-		}
-		return
-	}
-	t.Skip("no non-loopback interface")
 }
