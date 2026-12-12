@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,7 +23,8 @@ func stopAt(addr string, out io.Writer, signal func(int) error) bool {
 		printDown(out, err)
 		return false
 	}
-	if err := signal(st.PID); err != nil {
+	// A process that exited between the probe and the signal is already stopped.
+	if err := signal(st.PID); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		printDown(out, fmt.Errorf("pane did not stop (pid %d): %w", st.PID, err))
 		return false
 	}

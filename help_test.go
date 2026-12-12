@@ -15,7 +15,7 @@ func TestPrintHelp(t *testing.T) {
 		"pane stop [-addr addr]",
 		"pane help",
 		"-addr addr",
-		"-h",
+		"-h, -help",
 		`"0.0.0.0:8090"`,
 	} {
 		if !strings.Contains(out.String(), want) {

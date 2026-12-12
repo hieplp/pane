@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // getWith is getResponse with request headers, for range requests.
@@ -67,6 +68,42 @@ func TestFileHandlerServesOnlyTheNamedFile(t *testing.T) {
 	}
 	if got := getResponse(t, h, "/"); got.status != http.StatusNotFound {
 		t.Errorf("removed file status = %d, want 404", got.status)
+	}
+}
+
+// TestFileHandlerConditionalRequests pins the same contract in file mode,
+// where pane supplies the modtime to ServeContent itself.
+func TestFileHandlerConditionalRequests(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "data.txt")
+	if err := os.WriteFile(name, []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mod := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	if err := os.Chtimes(name, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	h := newFileHandler(name)
+
+	fresh := getWith(t, h, "/", map[string]string{"If-Modified-Since": mod.Format(http.TimeFormat)})
+	if fresh.status != http.StatusNotModified {
+		t.Errorf("If-Modified-Since at modtime = %d, want 304", fresh.status)
+	}
+	if len(fresh.body) != 0 {
+		t.Errorf("304 body = %q, want empty", fresh.body)
+	}
+	stale := getWith(t, h, "/", map[string]string{"If-Modified-Since": mod.Add(-time.Minute).Format(http.TimeFormat)})
+	if stale.status != http.StatusOK {
+		t.Errorf("stale If-Modified-Since = %d, want 200", stale.status)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodHead, "/", nil))
+	res := rec.Result()
+	if res.StatusCode != http.StatusOK || res.ContentLength != 10 {
+		t.Errorf("HEAD = %d, Content-Length %d, want 200 and 10", res.StatusCode, res.ContentLength)
+	}
+	if body, _ := io.ReadAll(res.Body); len(body) != 0 {
+		t.Errorf("HEAD body = %q, want empty", body)
 	}
 }
 

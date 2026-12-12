@@ -51,32 +51,32 @@ func resolveMock(paths []string) (servedTarget, error) {
 	}
 	m := &servedMock{}
 	byName := make(map[string]string, len(paths))
-	fail := func(err error) (servedTarget, error) {
+	abort := func(err error) (servedTarget, error) {
 		_ = m.close()
 		return nil, err
 	}
 	for _, p := range paths {
 		info, err := os.Stat(p) //nolint:gosec // G703: p is the operator's mock directory.
 		if err != nil {
-			return fail(fmt.Errorf("%s: %w", p, err))
+			return abort(err)
 		}
 		if !info.IsDir() {
-			return fail(fmt.Errorf("%s is not a directory; mock serves directories", p))
+			return abort(fmt.Errorf("%s is not a directory; mock serves directories", p))
 		}
 		abs := absPath(p)
 		name := filepath.Base(abs)
 		if name == string(filepath.Separator) || name == "." || name == ".." {
-			return fail(fmt.Errorf("%s cannot be a mount name", p))
+			return abort(fmt.Errorf("%s cannot be a mount name", p))
 		}
 		if hidden(name) {
-			return fail(fmt.Errorf("%s is a hidden entry, which pane never serves", p))
+			return abort(fmt.Errorf("%s is a hidden entry, which pane never serves", p))
 		}
 		if prev, ok := byName[name]; ok {
-			return fail(fmt.Errorf("%s and %s both mount at /%s/; rename one", prev, p, name))
+			return abort(fmt.Errorf("%s and %s both mount at /%s/; rename one", prev, p, name))
 		}
 		root, err := os.OpenRoot(p)
 		if err != nil {
-			return fail(err)
+			return abort(err)
 		}
 		byName[name] = p
 		m.roots = append(m.roots, mockRoot{name: name, root: root, path: abs})
@@ -113,10 +113,14 @@ func newMockHandler(roots []mockRoot) http.Handler {
 				http.Redirect(w, r, loc, http.StatusMovedPermanently)
 				return
 			}
-			inner := r.Clone(r.Context())
-			inner.URL.Path = "/" + rest
-			inner.URL.RawPath = ""
-			route.handler.ServeHTTP(w, inner)
+			// Clone only what changes, as http.StripPrefix does: the inner
+			// handler reads the original headers and trailer untouched.
+			inner := *r
+			innerURL := *r.URL
+			innerURL.Path = "/" + rest
+			innerURL.RawPath = ""
+			inner.URL = &innerURL
+			route.handler.ServeHTTP(w, &inner)
 			return
 		}
 		http.NotFound(w, r)

@@ -20,5 +20,5 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "Flags:")
 	fmt.Fprintf(w, "  %-*s %s\n", width, "-addr addr", "address to listen on, or to check or stop")
 	fmt.Fprintf(w, "  %-*s (default %q)\n", width, "", defaultAddr)
-	fmt.Fprintf(w, "  %-*s %s\n", width, "-h", "show this help")
+	fmt.Fprintf(w, "  %-*s %s\n", width, "-h, -help", "show this help")
 }

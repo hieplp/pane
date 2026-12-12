@@ -85,7 +85,7 @@ func openServable(root *os.Root, name string, typ *fs.FileMode) (*os.File, error
 	}
 	if typ == nil || mode&fs.ModeSymlink != 0 {
 		info, err := root.Stat(name)
-		if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
+		if err != nil {
 			return nil, fs.ErrNotExist
 		}
 		mode = info.Mode()

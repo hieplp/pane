@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -169,6 +170,30 @@ func TestRangeReturnsExactlyRequestedBytes(t *testing.T) {
 		if got := res.Header.Get("Content-Range"); got != c.contentRange {
 			t.Errorf("%s Content-Range = %q, want %q", c.rangeHeader, got, c.contentRange)
 		}
+	}
+}
+
+// TestDirectoryConditionalRequests pins the documented cheap reload for a
+// served directory: an unchanged file answers 304, a newer one answers 200.
+func TestDirectoryConditionalRequests(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(name, []byte("<p>page</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mod := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	if err := os.Chtimes(name, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(openRoot(t, dir))
+
+	fresh := getWith(t, h, "/page.html", map[string]string{"If-Modified-Since": mod.Format(http.TimeFormat)})
+	if fresh.status != http.StatusNotModified {
+		t.Errorf("If-Modified-Since at modtime = %d, want 304", fresh.status)
+	}
+	stale := getWith(t, h, "/page.html", map[string]string{"If-Modified-Since": mod.Add(-time.Minute).Format(http.TimeFormat)})
+	if stale.status != http.StatusOK {
+		t.Errorf("stale If-Modified-Since = %d, want 200", stale.status)
 	}
 }
 

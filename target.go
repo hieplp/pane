@@ -43,7 +43,7 @@ func (t *servedFile) close() error { return nil }
 func resolveTarget(targetPath string) (servedTarget, error) {
 	info, err := os.Stat(targetPath) //nolint:gosec // G703: targetPath is the operator's argument.
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", targetPath, err)
+		return nil, err
 	}
 	if info.IsDir() {
 		root, err := os.OpenRoot(targetPath)
@@ -58,6 +58,12 @@ func resolveTarget(targetPath string) (servedTarget, error) {
 	if hidden(filepath.Base(targetPath)) {
 		return nil, fmt.Errorf("%s is a hidden entry, which pane never serves", targetPath)
 	}
+	// Open once so an unreadable file fails at startup, not on every request.
+	f, err := os.Open(targetPath) //nolint:gosec // G304: targetPath is the operator's argument.
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
 	return &servedFile{path: targetPath}, nil
 }
 

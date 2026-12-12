@@ -81,6 +81,12 @@ func newFileHandler(name string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// Stat before open: open(2) on a FIFO placed at this path would block
+		// the handler forever.
+		if info, err := os.Stat(name); err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
 		f, err := os.Open(name) //nolint:gosec // G304: name is the served file the operator chose.
 		if err != nil {
 			http.NotFound(w, r)
@@ -88,7 +94,7 @@ func newFileHandler(name string) http.Handler {
 		}
 		defer func() { _ = f.Close() }()
 		info, err := f.Stat()
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil {
 			http.NotFound(w, r)
 			return
 		}

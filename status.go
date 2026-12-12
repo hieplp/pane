@@ -115,7 +115,13 @@ func paint(out io.Writer, code, s string) string {
 // another server on the port is reported as such.
 func statusOf(addr string) (status, error) {
 	dial := dialAddr(addr)
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := &http.Client{
+		Timeout: 2 * time.Second,
+		// A status report from another host must not become pane's by redirect.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+dial+statusPath, nil)
 	if err != nil {
 		return status{}, fmt.Errorf("pane is not running at %s: %w", dial, err)

@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,6 +132,31 @@ func TestMockIndexEscapesMountNames(t *testing.T) {
 	}
 	if got := getResponse(t, h, "/a&b/"); got.status != http.StatusOK || !strings.Contains(string(got.body), "amp") {
 		t.Errorf("/a&b/ = %d %q, want the mounted page", got.status, got.body)
+	}
+}
+
+// TestMockIndexHTMLRedirectsInsideMount pins that /index.html redirects to the
+// mount root, not the mock root: relative asset URLs depend on it.
+func TestMockIndexHTMLRedirectsInsideMount(t *testing.T) {
+	h := newMockFixture(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/alpha/index.html", nil))
+	if rec.Code != http.StatusMovedPermanently {
+		t.Fatalf("GET /alpha/index.html = %d, want 301", rec.Code)
+	}
+	base, err := url.Parse("/alpha/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("Location %q: %v", rec.Header().Get("Location"), err)
+	}
+	if got := base.ResolveReference(loc).Path; got != "/alpha/" {
+		t.Errorf("Location resolves to %q, want /alpha/", got)
+	}
+	if page := getResponse(t, h, "/alpha/"); page.status != http.StatusOK || !strings.Contains(string(page.body), "alpha page") {
+		t.Errorf("/alpha/ = %d %q, want the mount index", page.status, page.body)
 	}
 }
 

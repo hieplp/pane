@@ -45,6 +45,12 @@ func TestStatusHandler(t *testing.T) {
 	if allow := rec.Header().Get("Allow"); allow != "GET, HEAD" {
 		t.Errorf("Allow = %q, want GET, HEAD", allow)
 	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodHead, statusPath, nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("HEAD status = %d, want 200", rec.Code)
+	}
 }
 
 func TestStatusOf(t *testing.T) {
@@ -76,6 +82,23 @@ func TestStatusOfRejectsNonPositivePID(t *testing.T) {
 		if err == nil {
 			t.Errorf("statusOf(pid %d) = nil error, want the not-pane error", pid)
 		}
+	}
+}
+
+// TestStatusOfRejectsRedirect keeps a report served by another host from
+// becoming pane's: a redirect must count as "something else is listening".
+func TestStatusOfRejectsRedirect(t *testing.T) {
+	report := httptest.NewServer(newStatusHandler(http.NotFoundHandler(), status{
+		Serving: "/tmp/thing",
+		URL:     "http://pane.test/",
+		PID:     42,
+	}))
+	defer report.Close()
+	redirect := httptest.NewServer(http.RedirectHandler(report.URL+statusPath, http.StatusFound))
+	defer redirect.Close()
+
+	if _, err := statusOf(strings.TrimPrefix(redirect.URL, "http://")); err == nil {
+		t.Fatal("statusOf(redirect) = nil error, want the not-pane error")
 	}
 }
 

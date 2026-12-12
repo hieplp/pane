@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -125,7 +126,13 @@ func parseFlags(args []string) (options, []string, []string, error) {
 		words = append(words, args[0])
 		args = args[1:]
 	}
-	return options{addr: *addr, help: *h || *helpFlag}, words, literal, nil
+	if *h || *helpFlag {
+		return options{help: true}, words, literal, nil
+	}
+	if _, _, err := net.SplitHostPort(*addr); err != nil {
+		return options{}, nil, nil, fmt.Errorf("-addr %q: %w", *addr, err)
+	}
+	return options{addr: *addr}, words, literal, nil
 }
 
 // commandFor turns the parsed words into the command to run. mock takes every
